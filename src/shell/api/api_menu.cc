@@ -17,6 +17,8 @@
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "build/build_config.h"
+#include "gin/arguments.h"
+#include "gin/converter.h"
 #include "shell/api/api_base_window.h"
 #include "shell/app/javascript_environment.h"
 #include "shell/app/native_window.h"
@@ -389,6 +391,20 @@ namespace {
 
 using lynxtron::api::Menu;
 
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+void SetApplicationMenuFromJS(gin::Arguments* args) {
+  v8::Local<v8::Value> value;
+  Menu* menu = nullptr;
+  if (!args->GetNext(&value) ||
+      (!value->IsNull() &&
+       !gin::ConvertFromV8(args->isolate(), value, &menu))) {
+    args->ThrowTypeError("Invalid menu");
+    return;
+  }
+  Menu::SetApplicationMenu(menu);
+}
+#endif
+
 void Initialize(v8::Local<v8::Object> exports,
                 v8::Local<v8::Value> unused,
                 v8::Local<v8::Context> context,
@@ -397,7 +413,7 @@ void Initialize(v8::Local<v8::Object> exports,
   gin_helper::Dictionary dict{isolate, exports};
   dict.Set("Menu", Menu::GetConstructor(isolate, context));
 #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
-  dict.SetMethod("setApplicationMenu", &Menu::SetApplicationMenu);
+  dict.SetMethod("setApplicationMenu", &SetApplicationMenuFromJS);
 #endif
 #if BUILDFLAG(IS_MAC)
   dict.SetMethod("sendActionToFirstResponder",
