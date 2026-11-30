@@ -12,7 +12,7 @@ Subject: [PATCH] Fix skity build issues
  2 files changed, 17 insertions(+), 3 deletions(-)
 
 diff --git a/clay/gfx/skity/BUILD.gn b/clay/gfx/skity/BUILD.gn
-index bdb779b9a..aa9b146cc 100644
+index 3f279be74..72c421696 100644
 --- a/clay/gfx/skity/BUILD.gn
 +++ b/clay/gfx/skity/BUILD.gn
 @@ -31,7 +31,7 @@ source_set("skity") {
@@ -25,7 +25,7 @@ index bdb779b9a..aa9b146cc 100644
    }
  }
 diff --git a/clay/third_party/skity/BUILD.gn b/clay/third_party/skity/BUILD.gn
-index 1d011815c..79da99011 100644
+index c5178edba..8a293adb7 100644
 --- a/clay/third_party/skity/BUILD.gn
 +++ b/clay/third_party/skity/BUILD.gn
 @@ -26,9 +26,19 @@ config("skity_config") {
@@ -49,7 +49,7 @@ index 1d011815c..79da99011 100644
    include_dirs += wgsl_cross_include_dirs
    include_dirs += pugixml_static_include_dirs
  
-@@ -88,14 +98,18 @@ source_set("skity_lib") {
+@@ -88,18 +98,22 @@ source_set("skity_lib") {
    sources += skity_sources
    sources += wgsl_cross_sources
    sources += pugixml_static_sources
@@ -61,6 +61,10 @@ index 1d011815c..79da99011 100644
 +    "//third_party/wuffs",
      "//third_party/zlib",
    ]
+   if (is_mac) {
+     # The WGSL parser assigns a token type that it does not read.
+     cflags = [ "-Wno-error=unused-but-set-variable" ]
+   }
    if (is_linux) {
      defines = [ "JSON_USE_EXCEPTION=0" ]
 -    deps += [ "../../../third_party/jsoncpp:jsoncpp" ]
