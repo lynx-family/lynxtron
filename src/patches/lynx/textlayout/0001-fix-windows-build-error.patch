@@ -8,7 +8,7 @@ Subject: [PATCH] fix windows build error.
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/src/BUILD.gn b/src/BUILD.gn
-index 66ae432..8ac096d 100644
+index df7a312..9615d24 100644
 --- a/src/BUILD.gn
 +++ b/src/BUILD.gn
 @@ -228,7 +228,7 @@ source_set("textlayout") {

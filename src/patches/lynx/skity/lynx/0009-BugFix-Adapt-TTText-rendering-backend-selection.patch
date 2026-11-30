@@ -1,40 +1,109 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Lynxtron Scripts <scripts@lynxtron>
 Date: Wed, 25 Nov 2026 12:00:00 +0800
-Subject: [PATCH] [BugFix][Build] Adapt TTText rendering backend selection
+Subject: [PATCH] [BugFix][Build] Match macOS Skity fonts to the CoreText backend
 
-TextLayout now requires an explicit RenderingBackend instead of the removed
-kSelfRendering shaper type. Keep CoreText self-rendering shaping for Skity on
-Apple platforms, and select the Skity or Skia backend elsewhere.
+Lynx now selects the self-rendering Skity backend through PlatformHelper.
+Keep that upstream selection and use matching font adapters on macOS.
 
-diff --git a/clay/third_party/txt/src/tttext/paragraph_tt_text.cc b/clay/third_party/txt/src/tttext/paragraph_tt_text.cc
-index a7e0218..8371463 100644
---- a/clay/third_party/txt/src/tttext/paragraph_tt_text.cc
-+++ b/clay/third_party/txt/src/tttext/paragraph_tt_text.cc
-@@ -7,5 +7,6 @@
- #include <textra/layout_drawer.h>
- #include <textra/layout_region.h>
-+#include <textra/rendering_backend.h>
- #include <textra/text_layout.h>
- #include <textra/text_line.h>
- #include <algorithm>
-@@ -292,10 +293,17 @@ void ParagraphTTText::Layout(double width) {
- #if defined(ENABLE_SKITY)
-   auto i_font_collection =
-       font_collection_->GetIFontCollection(variation_font_manager_);
--  tttext::TextLayout layout(&i_font_collection, tttext::kSelfRendering);
-+#if OS_MAC || OS_IOS
-+  // Keep CoreText shaping when drawing Apple platform text with Skity.
-+  constexpr auto backend = tttext::RenderingBackend::kSkityCoreText;
-+#else
-+  constexpr auto backend = tttext::RenderingBackend::kSkity;
-+#endif
-+  tttext::TextLayout layout(&i_font_collection, backend);
+Use SkityFontManagerCoreText on macOS as well as iOS for default, asset and
+dynamic fonts. The CoreText shaper requires CTFontRef platform handles; the
+generic Skity font manager returns C++ typeface pointers instead. Cover all
+three managers with a platform-font round-trip regression test.
+
+diff --git a/clay/third_party/txt/src/txt/font_collection_skity.cc b/clay/third_party/txt/src/txt/font_collection_skity.cc
+index 478625a..f5fee61 100644
+--- a/clay/third_party/txt/src/txt/font_collection_skity.cc
++++ b/clay/third_party/txt/src/txt/font_collection_skity.cc
+@@ -92,6 +92,6 @@ tttext::FontmgrCollection FontCollection::GetIFontCollection(
+   assert(default_font_manager_ != nullptr);
+   if (default_font_manager_ != nullptr) {
+-#if OS_IOS
++#if OS_IOS || OS_MAC
+     collection.SetDefaultFontManager(
+         std::make_shared<tttext::SkityFontManagerCoreText>());
  #else
-   auto i_font_collection = font_collection_->CreateTTFontCollection();
--  tttext::TextLayout layout(i_font_collection.get(), tttext::kSelfRendering);
-+  tttext::TextLayout layout(i_font_collection.get(),
-+                            tttext::RenderingBackend::kSkia);
+@@ -100,7 +100,7 @@ tttext::FontmgrCollection FontCollection::GetIFontCollection(
  #endif
-   auto& paragraph_style = paragraph_->GetParagraphStyle();
-   auto halign = paragraph_style.GetHorizontalAlign();
+   }
+   if (asset_font_manager_ != nullptr) {
+-#if OS_IOS
++#if OS_IOS || OS_MAC
+     collection.SetAssetFontManager(
+         std::make_shared<tttext::SkityFontManagerCoreText>(
+             asset_font_manager_));
+@@ -110,7 +110,7 @@ tttext::FontmgrCollection FontCollection::GetIFontCollection(
+ #endif
+   }
+   if (dynamic_font_manager != nullptr) {
+-#if OS_IOS
++#if OS_IOS || OS_MAC
+     collection.SetDynamicFontManager(
+         std::make_shared<tttext::SkityFontManagerCoreText>(
+             dynamic_font_manager));
+diff --git a/clay/third_party/txt/tests/font_variation_skity_unittests.cc b/clay/third_party/txt/tests/font_variation_skity_unittests.cc
+index be7d17b..726692e 100644
+--- a/clay/third_party/txt/tests/font_variation_skity_unittests.cc
++++ b/clay/third_party/txt/tests/font_variation_skity_unittests.cc
+@@ -98,3 +98,61 @@ class DefaultTypefaceFontManager final : public AssetFontManager {
++#if OS_MAC || OS_IOS
++TEST(VariableFontSkityTest, FontCollectionUsesCoreTextPlatformFonts) {
++  auto base = LoadVariableFont();
++  ASSERT_NE(base, nullptr);
++
++  FontCollection collection;
++  collection.SetupDefaultFontManager(0);
++  auto provider = std::make_unique<TypefaceFontAssetProvider>();
++  provider->RegisterTypeface(base, "FixtureVariable");
++  collection.SetAssetFontManager(
++      std::make_shared<AssetFontManager>(std::move(provider)));
++  auto dynamic_manager = std::make_shared<DynamicFontManager>();
++  auto variation =
++      dynamic_manager->GetOrCreateVariation(base, {{"wght", 715.f}});
++  ASSERT_TRUE(variation.has_value());
++  auto fonts = collection.GetIFontCollection(dynamic_manager);
++
++  const auto check_platform_font = [](const FontManagerRef& manager,
++                                      const char* family) {
++    ASSERT_NE(manager, nullptr);
++    auto typeface =
++        manager->matchFamilyStyle(family, tttext::FontStyle::Normal());
++    ASSERT_NE(typeface, nullptr);
++    auto helper =
++        std::static_pointer_cast<skity::textlayout::SkityTypefaceHelper>(
++            typeface);
++    CTFontRef expected =
++        skity::TypefaceCT::CTFontFromTypeface(helper->GetTypeface());
++    ASSERT_NE(expected, nullptr);
++    void* platform_font = manager->getPlatformFontFromTypeface(typeface);
++    // Reject a generic C++ typeface pointer before passing it to CoreText.
++    ASSERT_EQ(platform_font,
++              const_cast<void*>(static_cast<const void*>(expected)));
++    CTFontRef resized = CTFontCreateCopyWithAttributes(
++        static_cast<CTFontRef>(platform_font), 32.f, nullptr, nullptr);
++    ASSERT_NE(resized, nullptr);
++    auto round_trip = manager->createTypefaceFromPlatformFont(resized);
++    CFRelease(resized);
++    ASSERT_NE(round_trip, nullptr);
++    EXPECT_GT(round_trip->GetFontInfo(32.f).GetHeight(), 0.f);
++  };
++
++  {
++    SCOPED_TRACE("default font manager");
++    check_platform_font(fonts.GetDefaultFontManager(), nullptr);
++  }
++  {
++    SCOPED_TRACE("asset font manager");
++    check_platform_font(fonts.GetAssetFontManager(), "FixtureVariable");
++  }
++  {
++    SCOPED_TRACE("dynamic font manager");
++    check_platform_font(fonts.GetDynamicFontManager(),
++                        variation->family_name.c_str());
++  }
++}
++#endif
++
+ TEST(VariableFontSkityTest, MaterializesFiltersAndCachesRealAxes) {
+   auto base = LoadVariableFont();
+   ASSERT_NE(base, nullptr);
