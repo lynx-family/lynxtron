@@ -4,57 +4,114 @@
 
 #include "shell/api/lynx_view/testbench_record_fetcher.h"
 
-#include <curl/curl.h>
-
+#include <cstdlib>
+#include <memory>
 #include <string>
 #include <utility>
 
+#include "base/files/file_path.h"
+#include "base/files/file_util.h"
 #include "base/logging.h"
 #include "base/task/thread_pool.h"
+#include "shell/common/file_url_util.h"
+#include "third_party/httplib/httplib.h"
+#include "url/gurl.h"
 
 namespace lynxtron {
 namespace {
 
-size_t AppendResponseBody(char* data,
-                          size_t size,
-                          size_t count,
-                          void* user_data) {
-  auto* response = static_cast<std::string*>(user_data);
-  const size_t bytes = size * count;
-  response->append(data, bytes);
-  return bytes;
+constexpr const char* kSystemCaCertPaths[] = {
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+    "/etc/ssl/ca-bundle.pem",
+    "/etc/ssl/cert.pem",
+};
+
+void ConfigureSystemCaBundle(httplib::Client* client) {
+  if (!client) {
+    return;
+  }
+  const char* cert_file_env = std::getenv("SSL_CERT_FILE");
+  const char* cert_dir_env = std::getenv("SSL_CERT_DIR");
+  if ((cert_file_env && cert_file_env[0] != '\0') ||
+      (cert_dir_env && cert_dir_env[0] != '\0')) {
+    return;
+  }
+  for (const char* path : kSystemCaCertPaths) {
+    if (base::PathExists(base::FilePath(path))) {
+      client->set_ca_cert_path(path);
+      return;
+    }
+  }
 }
 
 std::string FetchRecordBlocking(const std::string& url) {
-  CURL* curl = curl_easy_init();
-  if (!curl) {
+  GURL parsed_url(url);
+  if (!parsed_url.is_valid()) {
+    LOG(ERROR) << "Invalid TestBench record URL: " << url;
     return "";
   }
 
-  std::string response;
-  curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
-  curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-  curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
-  curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L);
-  curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-  curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, AppendResponseBody);
-  curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
+  if (parsed_url.SchemeIsFile()) {
+    base::FilePath file_path;
+    if (!FileURLToFilePath(parsed_url, &file_path)) {
+      LOG(ERROR) << "Failed to resolve TestBench record file URL: " << url;
+      return "";
+    }
+    std::string response;
+    if (!base::ReadFileToString(file_path, &response)) {
+      LOG(ERROR) << "Failed to read TestBench record file: "
+                 << file_path.value();
+      return "";
+    }
+    LOG(INFO) << "Read TestBench record " << url << " (" << response.size()
+              << " bytes)";
+    return response;
+  }
 
-  const CURLcode result = curl_easy_perform(curl);
-  long status_code = 0;
-  curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status_code);
-  curl_easy_cleanup(curl);
+  if (!parsed_url.SchemeIsHTTPOrHTTPS()) {
+    LOG(ERROR) << "Unsupported TestBench record URL scheme: " << url;
+    return "";
+  }
 
-  if (result != CURLE_OK ||
-      (status_code != 0 && (status_code < 200 || status_code >= 300))) {
+  std::string scheme_host_port;
+  scheme_host_port.append(parsed_url.scheme_piece());
+  scheme_host_port.append("://");
+  scheme_host_port.append(parsed_url.host_piece());
+  if (parsed_url.has_port()) {
+    scheme_host_port.push_back(':');
+    scheme_host_port.append(parsed_url.port_piece());
+  }
+
+  httplib::Client client(scheme_host_port);
+  if (!client.is_valid()) {
+    LOG(ERROR) << "Failed to initialize HTTP client for TestBench record: "
+               << url;
+    return "";
+  }
+
+  client.set_follow_location(true);
+  client.set_connection_timeout(10, 0);
+  client.set_read_timeout(30, 0);
+  client.set_write_timeout(30, 0);
+  ConfigureSystemCaBundle(&client);
+
+  httplib::Result result = client.Get(parsed_url.PathForRequest());
+  if (!result) {
     LOG(ERROR) << "Failed to fetch TestBench record " << url
-               << ": curl=" << curl_easy_strerror(result)
-               << ", HTTP=" << status_code;
+               << ": error=" << httplib::to_string(result.error());
     return "";
   }
-  LOG(INFO) << "Fetched TestBench record " << url << " (" << response.size()
+
+  if (result->status < 200 || result->status >= 300) {
+    LOG(ERROR) << "Failed to fetch TestBench record " << url
+               << ": HTTP=" << result->status;
+    return "";
+  }
+
+  LOG(INFO) << "Fetched TestBench record " << url << " (" << result->body.size()
             << " bytes)";
-  return response;
+  return result->body;
 }
 
 void FetchAndRunCallback(const std::string& url,

@@ -32,7 +32,7 @@ jobs:
       - name: Test runtime distribution and builder configuration
         run: |
           node --test src/packages/runtime-npm/*.test.cjs src/packages/lynxtron/*.test.js src/packages/lynxtron-builder/test/runtime-config.test.js
-          node --test --test-name-pattern='runtime packages|npm packages' src/packages/lynxtron-builder/test/publish-workflow.test.js
+          node --test --test-name-pattern='runtime packages|npm packages|testbench replay' src/packages/lynxtron-builder/test/publish-workflow.test.js
 
   static-check:
     runs-on: lynx-ubuntu-22.04-medium

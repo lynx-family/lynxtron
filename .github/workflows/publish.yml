@@ -419,6 +419,7 @@ jobs:
         with:
           build-arch: ${{ matrix.arch }}
           enable-inspector: 'true'
+          enable-replay: 'true'
       - name: Package macOS binary (DevTool)
         run: |
           set -x
@@ -481,6 +482,7 @@ jobs:
         with:
           build-arch: ${{ matrix.arch }}
           enable-inspector: 'true'
+          enable-replay: 'true'
           gn-args: symbol_level=1
       - name: Package Linux binary (DevTool)
         shell: bash

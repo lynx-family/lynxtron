@@ -10,6 +10,10 @@ inputs:
     description: Whether to enable the inspector (true/false).
     required: false
     default: 'false'
+  enable-replay:
+    description: Whether to enable TestBench replay (true/false).
+    required: false
+    default: 'false'
   gn-args:
     description: Extra GN args passed to lynxtron_tools/gn/gn.py.
     required: false
@@ -60,18 +64,25 @@ runs:
         python3 build/linux/sysroot_scripts/install-sysroot.py --arch="$SYSROOT_ARCH"
     - name: Build Linux Lynxtron
       shell: bash
+      env:
+        ENABLE_INSPECTOR: ${{ inputs.enable-inspector }}
+        ENABLE_REPLAY: ${{ inputs.enable-replay }}
+        EXTRA_GN_ARGS: ${{ inputs.gn-args }}
       run: |
         set -euxo pipefail
         cd "${{ github.workspace }}/lynxtron"
         source lynxtron_tools/envsetup.sh
         GN_EXTRA_ARGS=()
-        if [ "${{ inputs.enable-inspector }}" = "true" ]; then
+        if [ "$ENABLE_INSPECTOR" = "true" ]; then
           GN_EXTRA_ARGS+=(--enable-inspector)
         fi
-        if [ -n "${{ inputs.gn-args }}" ]; then
-          GN_EXTRA_ARGS+=(--gn-args="${{ inputs.gn-args }}")
+        if [ "$ENABLE_REPLAY" = "true" ]; then
+          GN_EXTRA_ARGS+=(--enable-replay)
         fi
-        python3 lynxtron_tools/gn/gn.py --linux-cpu ${{ inputs.build-arch }} "${GN_EXTRA_ARGS[@]}"
+        if [ -n "$EXTRA_GN_ARGS" ]; then
+          GN_EXTRA_ARGS+=(--gn-args="$EXTRA_GN_ARGS")
+        fi
+        python3 lynxtron_tools/gn/gn.py --linux-cpu ${{ inputs.build-arch }} ${GN_EXTRA_ARGS[@]+"${GN_EXTRA_ARGS[@]}"}
         ninja -C out/Release lynxtron_app
         grep -q 'USE_PARTITION_ALLOC_AS_MALLOC() (0)' out/Release/gen/base/allocator/partition_allocator/src/partition_alloc/buildflags.h
         grep -q 'ENABLE_BACKUP_REF_PTR_SUPPORT() (0)' out/Release/gen/base/allocator/partition_allocator/src/partition_alloc/buildflags.h
