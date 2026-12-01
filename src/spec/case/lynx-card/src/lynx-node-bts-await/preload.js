@@ -1,3 +1,12 @@
+if (process.argv[2] === '--quit-tsfn') {
+  const { app } = require('lynxtron');
+  require(process.argv[3]).hold();
+  app.whenReady().then(() => {
+    setImmediate(() => app.quit());
+  });
+  return;
+}
+
 const { contextBridge } = require('lynxtron');
 const fs = require('node:fs/promises');
 

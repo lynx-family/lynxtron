@@ -7,10 +7,13 @@ The BTS libuv loop can dispatch work outside the owning Node environment's
 context. Enter the TSFN context before constructing CallbackScope for both
 queued calls and finalizers, and keep it entered through scope destruction.
 
+Finalizers copy the context into a local handle because deleting a TSFN may
+release its N-API environment before Context::Scope unwinds.
+
 Regression coverage lives in Lynxtron's preload spec with a native TSFN addon.
 
 diff --git a/src/node_api.cc b/src/node_api.cc
-index f642744c006ebc3ec8e887acb1e055c690e4c1dc..480eb4f60faa5f70b68a8d17778cfb600f422383 100644
+index f642744c006ebc3ec8e887acb1e055c690e4c1dc..0f1ee5d3c42f3ef8b4a4029cd6a76378bf7e0c24 100644
 --- a/src/node_api.cc
 +++ b/src/node_api.cc
 @@ -407,6 +407,9 @@
@@ -23,12 +26,13 @@ index f642744c006ebc3ec8e887acb1e055c690e4c1dc..480eb4f60faa5f70b68a8d17778cfb60
        CallbackScope cb_scope(this);
        napi_value js_callback = nullptr;
        if (!ref.IsEmpty()) {
-@@ -423,6 +426,8 @@
+@@ -423,6 +426,9 @@
 
    void Finalize() {
      v8::HandleScope scope(env->isolate);
-+    // uv_close callbacks can also run outside this TSFN's owning context.
-+    v8::Context::Scope context_scope(env->context());
++    // Keep the context handle alive after EmptyQueueAndDelete releases env.
++    v8::Context::Scope context_scope(
++        v8::Local<v8::Context>::New(env->isolate, env->context()));
      if (finalize_cb) {
        CallbackScope cb_scope(this);
        env->CallFinalizer<false>(finalize_cb, finalize_data, context);

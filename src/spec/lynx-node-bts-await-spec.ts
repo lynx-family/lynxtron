@@ -5,8 +5,10 @@
 import { LynxWindow } from 'lynxtron';
 
 import { expect } from 'chai';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import * as fs from 'node:fs';
+import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 
@@ -71,6 +73,47 @@ describe('lynx BTS await with contextBridge', () => {
       expect(messageParams.nestedExists).to.equal(false);
       expect(messageParams.tsfn).to.equal(testNative ? true : undefined);
       expect(w.isDestroyed()).to.equal(false);
+    }
+  );
+});
+
+describe('native TSFN cleanup', () => {
+  ifit(!process.env.ELECTRON_SKIP_NATIVE_MODULE_TESTS)(
+    'finalizes pending TSFN when app quits',
+    async function () {
+      this.timeout(30000);
+      const buildDir = fs.mkdtempSync(path.join(tmpdir(), 'lynxtron-tsfn-'));
+      try {
+        const addonPath = require('./case/lynx-card/src/lynx-node-bts-await/build')(
+          buildDir
+        );
+        const child = spawn(
+          process.execPath,
+          [
+            path.join(
+              __dirname,
+              'case/lynx-card/src/lynx-node-bts-await/preload.js'
+            ),
+            '--quit-tsfn',
+            addonPath,
+          ],
+          { timeout: 10000 }
+        );
+        let stdout = '';
+        let stderr = '';
+        child.stdout.on('data', (data) => {
+          stdout += data;
+        });
+        child.stderr.on('data', (data) => {
+          stderr += data;
+        });
+        const [code, signal] = await once(child, 'close');
+        expect(signal, stderr).to.equal(null);
+        expect(code, stderr).to.equal(0);
+        expect(stdout).to.include('TSFN finalized');
+      } finally {
+        fs.rmSync(buildDir, { recursive: true, force: true });
+      }
     }
   );
 });
