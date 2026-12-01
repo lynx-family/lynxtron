@@ -4,6 +4,7 @@
 
 #include <node_api.h>
 
+#include <cstdio>
 #include <cstdlib>
 #include <thread>
 
@@ -55,10 +56,33 @@ napi_value Run(napi_env env, napi_callback_info) {
   return promise;
 }
 
+void FinalizeHeld(napi_env, void*, void*) {
+  std::puts("TSFN finalized");
+  std::fflush(stdout);
+}
+
+void CallHeld(napi_env, napi_value, void*, void*) {}
+
+napi_value Hold(napi_env env, napi_callback_info) {
+  napi_value name;
+  Check(napi_create_string_utf8(env, "shutdownTSFN", NAPI_AUTO_LENGTH, &name));
+  napi_threadsafe_function tsfn;
+  Check(napi_create_threadsafe_function(env, nullptr, nullptr, name, 0, 1,
+                                        nullptr, FinalizeHeld, nullptr,
+                                        CallHeld, &tsfn));
+  // Leave cleanup to the environment without keeping the event loop alive.
+  Check(napi_unref_threadsafe_function(env, tsfn));
+  return nullptr;
+}
+
 napi_value Init(napi_env env, napi_value exports) {
   napi_value run;
   Check(napi_create_function(env, "run", NAPI_AUTO_LENGTH, Run, nullptr, &run));
   Check(napi_set_named_property(env, exports, "run", run));
+  napi_value hold;
+  Check(napi_create_function(env, "hold", NAPI_AUTO_LENGTH, Hold, nullptr,
+                             &hold));
+  Check(napi_set_named_property(env, exports, "hold", hold));
   return exports;
 }
 
