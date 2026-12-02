@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynxtron Authors <scripts@lynxtron>
+Date: Wed, 2 Dec 2026 11:48:11 +0800
+Subject: [BugFix][Harmony] Select headless graphics and platform sources
+
+Include external bitmap graphics on Harmony, select timer-based VSync in
+headless builds, and omit the common native-view service when supplied by
+the headless embedder. Other platform source-selection rules are unchanged.
+---
+ clay/common/graphics/BUILD.gn | 2 +-
+ clay/shell/common/BUILD.gn    | 3 ++-
+ clay/ui/platform/build.gni    | 4 ++--
+ 3 files changed, 5 insertions(+), 4 deletions(-)
+
+diff --git a/clay/common/graphics/BUILD.gn b/clay/common/graphics/BUILD.gn
+index 1bbbd93c785f87ba29302c2282c5b13801d12416..ea06038b4563e573693ee4d2889d1411b487e391 100644
+--- a/clay/common/graphics/BUILD.gn
++++ b/clay/common/graphics/BUILD.gn
+@@ -25,7 +25,7 @@ source_set("graphics") {
+     "shared_image_external_texture.h",
+   ]
+
+-  if (is_linux) {
++  if (is_linux || is_harmony) {
+     sources += [
+       "shared_image_external_bitmap.cc",
+       "shared_image_external_bitmap.h",
+diff --git a/clay/shell/common/BUILD.gn b/clay/shell/common/BUILD.gn
+index d0b3e8a50028402f811411f57181558aeeed3ae5..00328bd4905c25225555f881bb0ccc5d928605cc 100644
+--- a/clay/shell/common/BUILD.gn
++++ b/clay/shell/common/BUILD.gn
+@@ -106,7 +106,8 @@ source_set("common") {
+   }
+
+   # Use real vsync waiter on mobile platforms, use timer-based fallback on other platforms
+-  if (!((is_android && !is_headless) || is_harmony || is_ios || is_tvos)) {
++  if (!((is_android && !is_headless) || (is_harmony && !is_headless) ||
++        is_ios || is_tvos)) {
+     sources += [
+       "vsync_waiter_fallback.cc",
+       "vsync_waiter_fallback.h",
+diff --git a/clay/ui/platform/build.gni b/clay/ui/platform/build.gni
+index 5797a0c8c6ede5c0bca6e28e5be0bf8976e557df..f87d6380134a9825bcdc17f560833e19744c3286 100644
+--- a/clay/ui/platform/build.gni
++++ b/clay/ui/platform/build.gni
+@@ -58,8 +58,8 @@ if (is_android) {
+     ]
+   }
+ }
+-if ((is_win || is_mac || is_ios || (is_linux && is_headless)) &&
+-    !enable_unittests) {
++if ((is_win || is_mac || is_ios || (is_linux && is_headless) ||
++     (is_harmony && is_headless)) && !enable_unittests) {
+   ui_platform_fallback_sources -= [
+     "common/native_view_service_common.cc",
+     "common/native_view_service_common.h",
