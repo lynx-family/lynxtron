@@ -9,6 +9,7 @@ import { expect } from 'chai';
 // @ts-expect-error
 import * as childProcess from 'node:child_process';
 import { once } from 'node:events';
+import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 
 const expectedNativeHandleSize = process.arch === 'ia32' ? 4 : 8;
@@ -1210,6 +1211,57 @@ describe('LynxWindow module', () => {
           expect(w.isFullScreen()).to.equal(false);
         });
 
+        ifit(process.platform === 'darwin')(
+          'preserves a queued fullscreen exit when close is canceled',
+          async () => {
+            const shown = once(w, 'show');
+            w.show();
+            await shown;
+
+            w.once('close', (event) => event.preventDefault());
+            const close = once(w, 'close');
+            const left = once(w, 'leave-full-screen');
+
+            w.setFullScreen(true);
+            w.setFullScreen(false);
+            w.close();
+            await close;
+            await left;
+            expect(w.isDestroyed()).to.equal(false);
+            expect(w.isFullScreen()).to.equal(false);
+          }
+        );
+
+        ifit(process.platform === 'darwin')(
+          'finishes an approved close after a second fullscreen transition',
+          async () => {
+            const shown = once(w, 'show');
+            w.show();
+            await shown;
+
+            const events: string[] = [];
+            w.on('close', () => {
+              events.push('close');
+              w.setFullScreen(true);
+            });
+            w.on('enter-full-screen', () => {
+              events.push('enter-full-screen');
+              w.setFullScreen(false);
+            });
+            w.on('leave-full-screen', () => events.push('leave-full-screen'));
+            w.on('closed', () => events.push('closed'));
+            const closed = once(w, 'closed');
+            w.close();
+            await closed;
+            expect(events).to.deep.equal([
+              'close',
+              'enter-full-screen',
+              'leave-full-screen',
+              'closed',
+            ]);
+          }
+        );
+
         it('reports not maximized after maximizing then fullscreening', async () => {
           const shown = once(w, 'show');
           w.show();
@@ -1260,6 +1312,28 @@ describe('LynxWindow module', () => {
           }
         );
       });
+
+      ifit(process.platform === 'darwin')(
+        'can be destroyed immediately while entering fullscreen',
+        async function () {
+          this.timeout(15000);
+          const child = childProcess.spawn(
+            process.execPath,
+            [
+              join(
+                __dirname,
+                'fixtures',
+                'api',
+                'destroy-during-fullscreen.js'
+              ),
+            ],
+            { timeout: 10000, stdio: 'ignore' }
+          );
+          const [code, signal] = await once(child, 'close');
+          expect(signal).to.equal(null);
+          expect(code).to.equal(0);
+        }
+      );
 
       ifdescribe(process.platform === 'darwin')(
         'LynxWindow.simpleFullScreen',

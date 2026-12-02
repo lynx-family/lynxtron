@@ -187,6 +187,8 @@ class NativeWindowMac : public NativeWindow {
   }
 
  protected:
+  void CloseAfterApproval() override;
+
   std::queue<bool> pending_transitions_;
   FullScreenTransitionState fullscreen_transition_state_ =
       FullScreenTransitionState::NONE;

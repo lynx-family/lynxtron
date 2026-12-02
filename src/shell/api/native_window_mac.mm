@@ -402,13 +402,16 @@ void NativeWindowMac::Close() {
   }
 }
 
-void NativeWindowMac::CloseImmediately() {
-  // Defer close requests during fullscreen transitions. The actual close will
-  // be performed after the transition finishes by the window delegate.
+void NativeWindowMac::CloseAfterApproval() {
+  // Only an approved close can wait for the fullscreen transition.
   if (fullscreen_transition_state() != FullScreenTransitionState::NONE) {
     deferred_close_ = true;
     return;
   }
+  CloseImmediately();
+}
+
+void NativeWindowMac::CloseImmediately() {
   set_wants_to_be_visible(false);
   CloseDisableOverlay();
   CloseAttachedSheets();
@@ -786,7 +789,7 @@ bool NativeWindowMac::HandleDeferredClose() {
     return false;
   }
   deferred_close_ = false;
-  CloseImmediately();
+  CloseAfterApproval();
   return true;
 }
 
