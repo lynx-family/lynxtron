@@ -395,7 +395,7 @@ void NativeWindow::NotifyWindowCloseButtonClicked() {
     return;
   }
 
-  CloseImmediately();
+  CloseAfterApproval();
 }
 
 void NativeWindow::SetSize(const gfx::Size& size, bool animate) {

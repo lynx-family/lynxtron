@@ -314,6 +314,7 @@ class NativeWindow : public base::SupportsUserData {
 
  protected:
   NativeWindow(const gin_helper::Dictionary& options, NativeWindow* parent);
+  virtual void CloseAfterApproval() { CloseImmediately(); }
   void set_resizable(bool resizable) { resizable_ = resizable; }
   void set_minimizable(bool minimizable) { minimizable_ = minimizable; }
   void set_maximizable(bool maximizable) { maximizable_ = maximizable; }
