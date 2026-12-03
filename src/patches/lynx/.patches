@@ -8,3 +8,4 @@
 0008-BugFix-Copy-fetch-response-body-into-V8-sandbox.patch
 0015-Revert-BugFix-Desktop-Fix-deadlock-of-vsync-for-maco.patch
 0016-BugFix-Harmony-Select-headless-graphics-and-platform-sources.patch
+0017-Feature-Harmony-Use-Node-owned-desktop-runtime.patch
