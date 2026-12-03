@@ -27,8 +27,9 @@ deps = {
     '../third_party/textlayout': {
         "type": "git",
         "url": "https://github.com/lynx-family/lynx-textra.git",
-        # Required by Lynx's PlatformHelper::GetSelfRenderingBackend call.
-        "commit": "23b675470cf0e3ca94b5f08ac7008e1a0b0bde7f",
+        # Includes PlatformHelper::GetSelfRenderingBackend and HarfBuzz per-table
+        # loading (lynx-family/lynx-textra#208).
+        "commit": "fcc07711eedc09074ac2af0f674202fbf73e4499",
         "deps_file": "DEPS",
         "ignore_in_git": True,
         "enable_lfs": False,
