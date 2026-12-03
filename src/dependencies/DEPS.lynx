@@ -11,7 +11,7 @@ deps = {
     '../lynx': {
         'type': 'solution',
         'url': 'https://github.com/lynx-family/lynx.git',
-        'commit': 'fa0d5c137981bd23d6c9f1659d884ef4f9f1a48a',
+        'commit': 'd67047a16d2a32d2b63e0564996d2dc7daad7978',
         "deps_file": "dependencies/DEPS.lynxtron",
         "ignore_in_git": True,
     },
@@ -28,7 +28,7 @@ deps = {
         "type": "git",
         "url": "https://github.com/lynx-family/lynx-textra.git",
         # Required by Lynx's PlatformHelper::GetSelfRenderingBackend call.
-        "commit": "23b675470cf0e3ca94b5f08ac7008e1a0b0bde7f",
+        "commit": "14a7c148b59fc44505a9e871c6f90eeeed065054",
         "deps_file": "DEPS",
         "ignore_in_git": True,
         "enable_lfs": False,
