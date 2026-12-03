@@ -1,0 +1,255 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynxtron Authors <scripts@lynxtron>
+Date: Thu, 3 Dec 2026 16:55:27 +0800
+Subject: [PATCH] [Feature][Harmony] Use Node-owned loops for desktop V8
+
+Unify the desktop embedder runtime and JS thread loop selection under
+Harmony + headless + desktop_enable_embedder_layer + V8. Use the existing
+Node thread initializer and libuv headers, V8 NAPI proxy, desktop JS source
+loader, and embedder double-conversion target. Preserve native Harmony
+ArkTS/JSVM and other platform paths.
+
+Combine the runtime integration and Node loop follow-up as one downstream
+adapter. Follow the current JSRealmManager owner and keep the inherited
+Node loop implementation unchanged.
+
+TEST: Native patch import on pinned and current Lynx revisions, isolated GN
+source/config/dependency checks, and focused C++ runtime/loop contract tests.
+No full Harmony SDK-linked build or device test.
+---
+ base/src/BUILD.gn                                     |  5 ++++-
+ core/BUILD.gn                                         |  8 ++++++++
+ core/base/BUILD.gn                                    | 11 +++++++++--
+ core/harmony_desktop_node_runtime.gni                 | 11 +++++++++++
+ core/runtime/js/BUILD.gn                              |  6 ++++++
+ core/runtime/js/js_realm_manager.cc                   | 11 +++++++----
+ .../runtime/js/jsi/v8/v8_isolate_wrapper_node_impl.cc |  2 +-
+ devtool/lynx_devtool/js_debug/BUILD.gn                |  6 ++++++
+ platform/embedder/resource/BUILD.gn                   |  3 ++-
+ .../embedder/resource/js_source_loader_desktop.cc     |  4 ++--
+ third_party/double-conversion/BUILD.gn                | 11 +++++++++--
+ 11 files changed, 65 insertions(+), 13 deletions(-)
+ create mode 100644 core/harmony_desktop_node_runtime.gni
+
+diff --git a/base/src/BUILD.gn b/base/src/BUILD.gn
+index f8c1fdbc9f15aefb2c4b2e8d035ef9bad6aa31d3..c2118f61c4d1dbc6c40249f4977bfc0f152c8f5a 100644
+--- a/base/src/BUILD.gn
++++ b/base/src/BUILD.gn
+@@ -4,4 +4,5 @@
+
+ import("../../config.gni")
++import("../../core/harmony_desktop_node_runtime.gni")
+ import("../../oliver/oliver.gni")
+ import("../../testing/test.gni")
+@@ -340,5 +341,7 @@ lynx_base_source_set("base_core") {
+   }
+
+-  if (is_apple || is_win || is_linux) {
++  # Keep desktop V8 threads on the libuv implementation owned by Node.
++  if (((is_apple || is_win || is_linux) && !is_harmony) ||
++      harmony_desktop_node_runtime) {
+     include_dirs = [ "//third_party/node/deps/uv/include" ]
+     sources += [ "fml/platform/node/message_loop_node.cc" ]
+diff --git a/core/BUILD.gn b/core/BUILD.gn
+index 09aee750796c447b8aafe6404460ce473aa5eda8..48cffce76b95fc71d4acedb1913ba2c68bac17dc 100644
+--- a/core/BUILD.gn
++++ b/core/BUILD.gn
+@@ -6,4 +6,5 @@ import("//build/util/write_cmake_config.gni")
+ import("../config.gni")
+ import("Lynx.gni")
++import("harmony_desktop_node_runtime.gni")
+
+ # This target is used to contain configs that are required globally.
+@@ -204,2 +205,9 @@ group("lynx_native") {
+   }
+ }
++
++# Share the desktop runtime selection with the runtime and inspector bridge.
++config("harmony_desktop_node_runtime") {
++  if (harmony_desktop_node_runtime) {
++    defines = [ "LYNX_HARMONY_DESKTOP_NODE_RUNTIME=1" ]
++  }
++}
+diff --git a/core/base/BUILD.gn b/core/base/BUILD.gn
+index 26504c25d60b53f3470730d3ed8e3abaf5618cef..d86bbf8386aff27081b79fdd640f255737529d26 100644
+--- a/core/base/BUILD.gn
++++ b/core/base/BUILD.gn
+@@ -6,4 +6,5 @@ import("//${lynx_dir}/build_overrides/bindings_files.gni")
+ import("../../testing/test.gni")
+ import("../Lynx.gni")
++import("../harmony_desktop_node_runtime.gni")
+
+ # Export annotations are usable without linking engine base implementations.
+@@ -156,7 +157,13 @@ lynx_core_source_set("base") {
+     ]
+   } else {
+-    if (is_mac || is_win || is_linux) {
++    if (((is_mac || is_win || is_linux) && !is_harmony) ||
++        harmony_desktop_node_runtime) {
+       include_dirs = [ "//third_party/node/deps/uv/include" ]
+-      base_shared_sources -= [ "threading/js_thread_config_getter.cc" ]
++      if (is_harmony) {
++        base_shared_sources -=
++            [ "harmony/threading/js_thread_config_getter_harmony.cc" ]
++      } else {
++        base_shared_sources -= [ "threading/js_thread_config_getter.cc" ]
++      }
+       base_shared_sources += [ "node/js_thread_config_getter_node.cc" ]
+     }
+diff --git a/core/harmony_desktop_node_runtime.gni b/core/harmony_desktop_node_runtime.gni
+new file mode 100644
+index 0000000000000000000000000000000000000000..74c851bff861db2e1d210d63ebd04a217744d12d
+--- /dev/null
++++ b/core/harmony_desktop_node_runtime.gni
+@@ -0,0 +1,11 @@
++# Copyright 2026 The Lynx Authors. All rights reserved.
++# Licensed under the Apache License Version 2.0 that can be found in the
++# LICENSE file in the root directory of this source tree.
++
++import("Lynx.gni")
++
++# Node owns both the JS thread's loop and V8 in desktop embedder builds.
++# Keep native Harmony applications on their existing ArkTS/JSVM path.
++harmony_desktop_node_runtime =
++    is_harmony && is_headless && desktop_enable_embedder_layer &&
++    jsengine_type == "v8"
+diff --git a/core/runtime/js/BUILD.gn b/core/runtime/js/BUILD.gn
+index e13ba9ed76f146b7961196fdcd8ef243a9ab47a7..9af804de347e89714b1704ff285a54e2c84bca33 100644
+--- a/core/runtime/js/BUILD.gn
++++ b/core/runtime/js/BUILD.gn
+@@ -94,4 +94,10 @@ if (enable_unittests) {
+
+ lynx_core_source_set("js") {
++  if (is_harmony) {
++    if (!defined(configs)) {
++      configs = []
++    }
++    configs += [ "../../:harmony_desktop_node_runtime" ]
++  }
+   sources = js_sources
+
+diff --git a/core/runtime/js/js_realm_manager.cc b/core/runtime/js/js_realm_manager.cc
+index 89ab598b83718e9c4ad25605c4833728ee9b63ee..2bce21eec894613db35391ef86ff52e30d3c7747 100644
+--- a/core/runtime/js/js_realm_manager.cc
++++ b/core/runtime/js/js_realm_manager.cc
+@@ -45,5 +45,5 @@
+ #include "core/runtime/js/jsi/jsc/jsc_api.h"
+ #endif  // JS_ENGINE_TYPE == 1
+-#if OS_HARMONY
++#if OS_HARMONY && !defined(LYNX_HARMONY_DESKTOP_NODE_RUNTIME)
+ #include "core/renderer/utils/lynx_env.h"
+ #include "core/runtime/common/napi/napi_runtime_proxy_jsvm.h"
+@@ -60,5 +60,7 @@ extern void RegisterJSVMRuntimeProxyFactory(
+ #endif
+
+-#if defined(OS_WIN) || defined(OS_OSX) || defined(OS_LINUX)
++#if ((defined(OS_WIN) || defined(OS_OSX) || defined(OS_LINUX)) && \
++     !defined(OS_HARMONY)) ||                                     \
++    defined(LYNX_HARMONY_DESKTOP_NODE_RUNTIME)
+ #if ENABLE_NAPI_BINDING
+ #include "core/runtime/common/napi/napi_runtime_proxy_v8.h"
+@@ -817,5 +819,6 @@ std::unique_ptr<runtime::js::Runtime> JSRealmManager::MakeRuntime(
+ #endif  // OS_ANDROID
+
+-#if defined(OS_WIN) || defined(OS_LINUX)
++#if ((defined(OS_WIN) || defined(OS_LINUX)) && !defined(OS_HARMONY)) || \
++    defined(LYNX_HARMONY_DESKTOP_NODE_RUNTIME)
+ #if JS_ENGINE_TYPE == 0
+
+@@ -834,5 +837,5 @@ std::unique_ptr<runtime::js::Runtime> JSRealmManager::MakeRuntime(
+ #endif  // OS_WIN || OS_LINUX
+
+-#if OS_HARMONY
++#if OS_HARMONY && !defined(LYNX_HARMONY_DESKTOP_NODE_RUNTIME)
+ #if JS_ENGINE_TYPE != 3
+   if ((!force_use_lightweight_js_engine ||
+diff --git a/core/runtime/js/jsi/v8/v8_isolate_wrapper_node_impl.cc b/core/runtime/js/jsi/v8/v8_isolate_wrapper_node_impl.cc
+index b167944f8d995ba42583c31556069e70cd179199..40c1737b951f7419208ac032d6cba68f5c9a7cd3 100644
+--- a/core/runtime/js/jsi/v8/v8_isolate_wrapper_node_impl.cc
++++ b/core/runtime/js/jsi/v8/v8_isolate_wrapper_node_impl.cc
+@@ -65,5 +65,5 @@ v8::Isolate* V8PlatformHelper::CreateIsolate() {
+
+ void V8PlatformHelper::InitUVLoop() {
+-  auto* messageloop = reinterpret_cast<fml::MessageLoopNode*>(
++  auto* messageloop = static_cast<fml::MessageLoopNode*>(
+       fml::MessageLoop::GetCurrent().GetLoopImpl().get());
+   uv_loop_ = messageloop->GetUVLoop();
+diff --git a/devtool/lynx_devtool/js_debug/BUILD.gn b/devtool/lynx_devtool/js_debug/BUILD.gn
+index 07340059803d51ec3838f76e35c2f651490bcf2d..274ffef56698d65701f14b945e74bd21e6a326e3 100644
+--- a/devtool/lynx_devtool/js_debug/BUILD.gn
++++ b/devtool/lynx_devtool/js_debug/BUILD.gn
+@@ -85,4 +85,10 @@ devtool_v8_debug_sources = [
+
+ devtool_source_set("lynx_v8_bridge") {
++  if (is_harmony) {
++    if (!defined(configs)) {
++      configs = []
++    }
++    configs += [ "../../../core:harmony_desktop_node_runtime" ]
++  }
+   include_dirs = [ v8_headers_search_path ]
+   sources = js_v8_bridge_shared_sources
+diff --git a/platform/embedder/resource/BUILD.gn b/platform/embedder/resource/BUILD.gn
+index 48e9b4d7b857481c9367051cedc8eecbcc8e26d4..f2e8e0824b5e2e685237af0c2f6394d169a1b8e8 100644
+--- a/platform/embedder/resource/BUILD.gn
++++ b/platform/embedder/resource/BUILD.gn
+@@ -4,4 +4,5 @@
+
+ import("../../../core/Lynx.gni")
++import("../../../core/harmony_desktop_node_runtime.gni")
+
+ lynx_core_source_set("resource") {
+@@ -13,5 +14,5 @@ lynx_core_source_set("resource") {
+     "lynx_resource_loader_embedder.h",
+   ]
+-  if (is_win || is_linux) {
++  if (((is_win || is_linux) && !is_harmony) || harmony_desktop_node_runtime) {
+     sources += [ "js_source_loader_desktop.cc" ]
+   } else if (is_mac || is_ios) {
+diff --git a/platform/embedder/resource/js_source_loader_desktop.cc b/platform/embedder/resource/js_source_loader_desktop.cc
+index 37a40980ca7405dea5e64967c43982256b1a0b1f..4de01cd80bb1c2b7b909e5d88b3f6723d8dacf2f 100644
+--- a/platform/embedder/resource/js_source_loader_desktop.cc
++++ b/platform/embedder/resource/js_source_loader_desktop.cc
+@@ -69,5 +69,5 @@ std::string JSSourceLoaderDesktop::LoadJSSource(const std::string& path) {
+     if (path.find(ASSETS_SCHEME) !=
+         std::string::npos) {  // platform related path
+-#if OS_LINUX
++#if OS_LINUX || OS_HARMONY
+       auto [result, assets_dir] = ::fml::paths::GetExecutableDirectoryPath();
+ #else
+@@ -105,5 +105,5 @@ std::string JSSourceLoaderDesktop::LoadJSSource(const std::string& path) {
+
+       // Use assets directory for local scheme
+-#if OS_LINUX
++#if OS_LINUX || OS_HARMONY
+       auto [result, assets_dir] = ::fml::paths::GetExecutableDirectoryPath();
+ #else
+diff --git a/third_party/double-conversion/BUILD.gn b/third_party/double-conversion/BUILD.gn
+index 54d83242c9ca1012a5693566330e720da5909d62..f102bf7c4a45f2e2abbb604367bfd91f661ce298 100644
+--- a/third_party/double-conversion/BUILD.gn
++++ b/third_party/double-conversion/BUILD.gn
+@@ -3,4 +3,6 @@
+ # LICENSE file in the root directory of this source tree.
+
++import("../../core/harmony_desktop_node_runtime.gni")
++
+ source_set("source") {
+   visibility = [ ":*" ]
+@@ -40,5 +42,10 @@ source_set("double_conversion") {
+     cflags += [ "-fvisibility=hidden" ]
+   }
+-  deps = [ ":source" ]
++  if (harmony_desktop_node_runtime) {
++    # Reuse the embedder's implementation instead of linking a second copy.
++    deps = [ "//base/third_party/double_conversion" ]
++  } else {
++    deps = [ ":source" ]
++  }
+   public_deps = [ ":headers" ]
+ }
+@@ -50,3 +57,3 @@ subspec_target("DoubleConversion") {
+     ":source",
+   ]
+-}
+\ No newline at end of file
++}
