@@ -82,15 +82,11 @@ config("lynxtron_lib_config") {
 
 if (enable_lynxtron_testbench_replay) {
   source_set("lynxtron_testbench_replay") {
-    configs += [
-      ":lynxtron_lib_config",
-      "//lynx/lynx/platform/embedder:public_api",
-    ]
+    configs += [ ":lynxtron_lib_config" ] + lynxtron_testbench_extra_configs
     include_dirs = [
-      ".",
-      "//",
-      "//lynx/lynx",
-    ]
+                     ".",
+                     "//",
+                   ] + lynxtron_testbench_include_dirs
     defines = [
       "USE_PRIMJS_NAPI=1",
       "USE_WEAK_SUFFIX_NAPI=1",
@@ -100,20 +96,21 @@ if (enable_lynxtron_testbench_replay) {
       "shell/api/lynx_view/testbench_replay_controller.cc",
       "shell/api/lynx_view/testbench_replay_controller.h",
     ]
+    deps = [
+      "//base",
+      "//third_party/zlib",
+    ]
     if (is_mac) {
       sources += [ "shell/api/lynx_view/testbench_record_fetcher_mac.mm" ]
       frameworks = [ "Foundation.framework" ]
     } else if (is_linux) {
       sources += [ "shell/api/lynx_view/testbench_record_fetcher_linux.cc" ]
+      deps += [
+        "//third_party/httplib",
+        "//url",
+      ]
     }
-    deps = [
-      "//base",
-      "//third_party/zlib",
-    ]
     deps += lynxtron_testbench_extra_deps
-    if (is_linux) {
-      deps += lynxtron_testbench_linux_extra_deps
-    }
   }
 }
 

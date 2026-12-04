@@ -25,6 +25,22 @@ const publishPrepareSource = fs.readFileSync(
 );
 const ciWorkflowPath = path.resolve(__dirname, '../../../../.github/workflows/ci.yml');
 const ciJobs = yaml.load(fs.readFileSync(ciWorkflowPath, 'utf8')).jobs;
+const macosBuildAction = yaml.load(
+  fs.readFileSync(
+    path.resolve(__dirname, '../../../../.github/actions/macos-lynxtron-build/action.yml'),
+    'utf8'
+  )
+);
+const linuxBuildAction = yaml.load(
+  fs.readFileSync(
+    path.resolve(__dirname, '../../../../.github/actions/linux-lynxtron-build/action.yml'),
+    'utf8'
+  )
+);
+const openSourceGnPySource = fs.readFileSync(
+  path.resolve(__dirname, '../../../../lynxtron_tools/gn/gn.py'),
+  'utf8'
+);
 const windowsBuildActionPath = path.resolve(
   __dirname,
   '../../../../.github/actions/windows-lynxtron-build/action.yml'
@@ -234,6 +250,34 @@ test('every supported platform and architecture publishes release and DevTool ar
       );
     }
   }
+});
+
+test('only macOS and Linux DevTool builds enable testbench replay', () => {
+  for (const platform of ['macos', 'linux', 'windows']) {
+    for (const variant of ['', '-devtool']) {
+      const buildStep = jobs[`build-${platform}${variant}`].steps.find(
+        (step) => step.uses?.endsWith(`/${platform}-lynxtron-build`)
+      );
+      assert.equal(
+        buildStep.with['enable-replay'] === 'true',
+        variant === '-devtool' && platform !== 'windows'
+      );
+    }
+  }
+
+  for (const [name, action] of [
+    ['macos', macosBuildAction],
+    ['linux', linuxBuildAction],
+  ]) {
+    assert.equal(action.inputs['enable-replay']?.default, 'false', `${name} action must default enable-replay to false`);
+    const buildStep = action.runs.steps.find((step) => step.run?.includes('lynxtron_tools/gn/gn.py'));
+    assert.equal(buildStep.env?.ENABLE_REPLAY, '${{ inputs.enable-replay }}');
+    assert.match(buildStep.run, /--enable-replay/);
+  }
+
+  assert.match(openSourceGnPySource, /--enable-replay/);
+  assert.match(openSourceGnPySource, /enable_testbench_replay=true/);
+  assert.match(openSourceGnPySource, /enable_testbench_replay=false/);
 });
 
 test('Linux symbol extraction from main is retained for both runtime variants', () => {
