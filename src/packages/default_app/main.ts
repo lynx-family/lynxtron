@@ -7,6 +7,7 @@ import * as lynxtron from 'lynxtron';
 import * as fs from 'node:fs';
 import { Module } from 'node:module';
 import * as path from 'node:path';
+import type { AsyncCompleter } from 'node:readline';
 import * as url from 'node:url';
 
 const { app } = lynxtron;
@@ -15,20 +16,17 @@ type DefaultAppOptions = {
   file: null | string;
   noHelp: boolean;
   version: boolean;
-  webdriver: boolean;
   interactive: boolean;
   abi: boolean;
   modules: string[];
 };
 
-// Parse command line options.
 const argv = process.argv.slice(1);
 
 const option: DefaultAppOptions = {
   file: null,
   noHelp: Boolean(process.env.LYNXTRON_NO_HELP),
   version: false,
-  webdriver: false,
   interactive: false,
   abi: false,
   modules: [],
@@ -71,18 +69,12 @@ if (nextArgIsRequire) {
   process.exit(1);
 }
 
-// Set up preload modules
 if (option.modules.length > 0) {
   (Module as any)._preloadModules(option.modules);
 }
 
-async function loadApplicationByFile(appPath: string) {
-  const { loadFile } = await import('./default_app.js');
-  loadFile(appPath);
-}
-
 async function loadApplicationPackage(packagePath: string) {
-  // Add a flag indicating app is started from default app.
+  // Indicate that the app was launched through the default app.
   Object.defineProperty(process, 'defaultApp', {
     configurable: false,
     enumerable: true,
@@ -90,7 +82,6 @@ async function loadApplicationPackage(packagePath: string) {
   });
 
   try {
-    // Override app's package.json data.
     packagePath = path.resolve(packagePath);
     const packageJsonPath = path.join(packagePath, 'package.json');
     let appPath;
@@ -130,7 +121,6 @@ async function loadApplicationPackage(packagePath: string) {
       return;
     }
 
-    // Run the app.
     await import(url.pathToFileURL(filePath).toString());
   } catch (e) {
     console.error('App threw an error during load');
@@ -140,7 +130,6 @@ async function loadApplicationPackage(packagePath: string) {
 }
 
 function showErrorMessage(message: string) {
-  // app.focus();
   console.log('Error launching app', message);
   process.exit(1);
 }
@@ -151,7 +140,6 @@ async function startRepl() {
     process.exit(1);
   }
 
-  // Prevent quitting.
   app.on('window-all-closed', () => {});
 
   const GREEN = '32';
@@ -175,8 +163,6 @@ async function startRepl() {
 
   function defineBuiltin(context: any, name: string, getter: Function) {
     const setReal = (val: any) => {
-      // Deleting the property before re-assigning it disables the
-      // getter/setter mechanism.
       delete context[name];
       context[name] = val;
     };
@@ -206,10 +192,6 @@ async function startRepl() {
     defineBuiltin(repl.context, api, () => lynxtron[api]);
   }
 
-  // Copied from node/lib/repl.js. For better DX, we don't want to
-  // show e.g 'contentTracing' at a higher priority than 'const', so
-  // we only trigger custom tab-completion when no common words are
-  // potentially matches.
   const commonWords = [
     'async',
     'await',
@@ -255,8 +237,10 @@ async function startRepl() {
     'lynxtron',
   ];
 
-  const defaultComplete: Function = repl.completer;
-  (repl as any).completer = (line: string, callback: Function) => {
+  // Node's default REPL completer uses the asynchronous callback form.
+  const replWithCompleter = repl as { completer: AsyncCompleter };
+  const defaultCompleter = replWithCompleter.completer;
+  replWithCompleter.completer = (line, callback) => {
     const lastSpace = line.lastIndexOf(' ');
     const currentSymbol = line.substring(lastSpace + 1, repl.cursor);
 
@@ -267,25 +251,13 @@ async function startRepl() {
     if (!ignores.length && hits.length) {
       callback(null, [hits, currentSymbol]);
     } else {
-      defaultComplete.apply(repl, [line, callback]);
+      defaultCompleter.call(repl, line, callback);
     }
   };
 }
 
-// Start the specified app if there is one specified in command line, otherwise
-// start the default app.
 if (option.file) {
-  const file = option.file;
-  // eslint-disable-next-line n/no-deprecated-api
-  // const protocol = url.parse(file).protocol;
-  // const extension = path.extname(file);
-  // if (protocol === 'http:' || protocol === 'https:' || protocol === 'file:' || protocol === 'chrome:') {
-  //   await loadApplicationByURL(file);
-  // } else if (extension === '.html' || extension === '.htm') {
-  //   await loadApplicationByFile(path.resolve(file));
-  // } else {
-  await loadApplicationPackage(file);
-  // }
+  await loadApplicationPackage(option.file);
 } else if (option.version) {
   console.log('v' + process.versions.lynxtron);
   process.exit(0);
@@ -304,7 +276,6 @@ A path to an Lynxtron app may be specified. It must be one of the following:
   - index.js file.
   - Folder containing a package.json file.
   - Folder containing an index.js file.
-  - Lynx bundle file.
 
 Options:
   -i, --interactive     Open a REPL to the main process.
@@ -321,5 +292,10 @@ Options:
     'default_app.asar',
     'default_app.bundle'
   );
-  await loadApplicationByFile(appPath);
+  // The entry module must finish evaluating before the runtime emits ready.
+  void import('./default_app.js')
+    .then(({ loadFile }) => loadFile(appPath))
+    .catch((error: unknown) => {
+      console.error('Failed to launch the default app:', error);
+    });
 }
