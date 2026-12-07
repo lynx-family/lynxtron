@@ -1,5 +1,11 @@
 # @lynx-js/lynxtron-builder
 
+## 0.0.32
+
+### Patch Changes
+
+- 2b0c000: Honor `LYNXTRON_NPM_REGISTRY` when preparing the bundled packaging tools so the builder package can be prepared in environments that cannot reach the default npm registry.
+
 ## 0.0.31
 
 ### Patch Changes
