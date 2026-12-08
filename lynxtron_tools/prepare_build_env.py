@@ -158,6 +158,14 @@ def main():
         if return_code != 0:
             print(f"{COLORED_RED_MSG}apply skity patches failed, exit{COLORED_PRINT_END}")
             return return_code
+        if system == "linux":
+            # Fontconfig is an HTTP archive, so it cannot use the git am patch runner.
+            patch = "src/patches/fontconfig/linux-static.patch"
+            apply = "git apply --directory=third_party/fontconfig"
+            return_code = os.system(f'{apply} --reverse --check "{patch}" 2>/dev/null || {apply} "{patch}"')
+            if return_code != 0:
+                print(f"{COLORED_RED_MSG}apply fontconfig patch failed, exit{COLORED_PRINT_END}")
+                return return_code
     finally:
         os.chdir(start_cwd)
    

@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: lynxtron <lynxtron@lynxjs.com>
+Date: Wed, 9 Dec 2026 00:00:00 +0800
+Subject: [PATCH] Use GN Fontconfig when exporting Skity sources
+
+GN links Fontconfig itself. Keep the font manager and CJK rules in the
+source export without configuring another Fontconfig build.
+
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -277,3 +277,6 @@
+ elseif(SKITY_FONTCONFIG)
+-  include(${SKITY_ROOT}/cmake/Fontconfig.cmake)
++  if(NOT SKITY_CMAKE_TO_GN)
++    include(${SKITY_ROOT}/cmake/Fontconfig.cmake)
++    target_link_libraries(skity PRIVATE skity_fontconfig)
++  endif()
+   set(SKITY_FONTCONFIG_CJK_RULES_FILE
+@@ -290,3 +293,2 @@
+     ${CMAKE_CURRENT_LIST_DIR}/text/ports/linux/font_manager_fontconfig.hpp)
+-  target_link_libraries(skity PRIVATE skity_fontconfig)
+ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR EMSCRIPTEN)

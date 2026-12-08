@@ -1,0 +1,93 @@
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -4,14 +4,12 @@
+ 
+ import("//third_party/fontconfig/fontconfig.gni")
+ 
+-assert(is_linux || is_chromeos)
+-
+-if (use_bundled_fontconfig) {
++if (!use_system_fontconfig) {
+   config("fontconfig_config") {
+     include_dirs = [ "src" ]
+   }
+ 
+-  component("fontconfig") {
++  static_library("fontconfig") {
+     sources = [
+       "src/src/fcarch.h",
+       "src/src/fcatomic.c",
+@@ -52,38 +50,32 @@
+ 
+     defines = [ "HAVE_CONFIG_H" ]
+ 
+-    # Fontconfig symbols should not be exported from chrome, nacl_helper, or
+-    # anything else.
+-    if (!is_component_build) {
+-      defines += [
+-        "FC_ATTRIBUTE_VISIBILITY_HIDDEN=__attribute((visibility(\"hidden\")))",
+-        "FC_ATTRIBUTE_VISIBILITY_EXPORT=__attribute((visibility(\"hidden\")))",
+-      ]
+-    }
++    # Fontconfig symbols should not be exported.
++    defines += [
++      "FC_ATTRIBUTE_VISIBILITY_HIDDEN=__attribute((visibility(\"hidden\")))",
++      "FC_ATTRIBUTE_VISIBILITY_EXPORT=__attribute((visibility(\"hidden\")))",
++    ]
+ 
+     deps = [
+-      "//build/config/freetype",
+-      "//third_party/libxml",
++      "//third_party/freetype2",
++      "//third_party/expat",
+       "//third_party/zlib",
+     ]
+ 
+-    configs -= [ "//build/config/compiler:chromium_code" ]
+-    configs += [ "//build/config/compiler:no_chromium_code" ]
++    # configs -= [ "//build/config/compiler:chromium_code" ]
++    # configs += [ "//build/config/compiler:no_chromium_code" ]
+ 
+     public_configs = [ ":fontconfig_config" ]
+ 
+     if (is_clang) {
+-      cflags = [
++      cflags_c = [
+         # Work around a null-conversion warning. See crbug.com/358852.
+         "-Wno-non-literal-null-conversion",
+ 
+         # Work around a pointer-to-bool conversion.
+         "-Wno-pointer-bool-conversion",
++        "-Wno-sign-compare",
+       ]
+-    }
+-
+-    if (!is_win) {
+-      libs = [ "uuid" ]
+     }
+   }
+ } else {
+--- a/fontconfig.gni
++++ b/fontconfig.gni
+@@ -2,11 +2,8 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
+-import("//build/config/chromeos/args.gni")
+-import("//build/config/features.gni")
+-
+-assert(is_linux || is_chromeos)
++import("//config.gni")
+ 
+ declare_args() {
+-  use_bundled_fontconfig = (is_linux || is_chromeos) && !is_chromeos_device
++  use_system_fontconfig = false
+ }
+--- a/include/config.h
++++ b/include/config.h
+@@ -108,4 +108,4 @@
+ 
+ #define _GNU_SOURCE 1
+ 
+-#define ENABLE_LIBXML2 1
++//#define ENABLE_LIBXML2 1

@@ -77,7 +77,11 @@ def get_default_gn_args(is_debug, enable_enlarge_stack, enable_inspector):
     gn_args += 'enable_desktop_embeddings=false '
     gn_args += 'build_lepus_compile=false '
     gn_args += 'enable_software_rendering=true '
-    gn_args += 'enable_skity=false '
+    gn_args += 'enable_skity=true '
+    gn_args += 'angle_use_x11=false '
+    gn_args += 'angle_use_wayland=false '
+    gn_args += 'angle_enable_vulkan=true '
+    gn_args += 'angle_enable_swiftshader=true '
 
   return gn_args
 

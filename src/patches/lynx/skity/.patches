@@ -1,2 +1,3 @@
 0001-Remove-WUFFS_IMPLEMENTATION-to-avoid-duplicate-symbols.patch
 0002-Add-string-include-for-windows-build.patch
+0003-Use-GN-fontconfig-when-exporting-Skity-sources.patch
