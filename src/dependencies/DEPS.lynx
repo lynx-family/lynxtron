@@ -41,4 +41,17 @@ deps = {
         "ignore_in_git": True,
         "require": [ "../lynx" ],
     },
+    '../third_party/fontconfig': {
+        "type": "http",
+        "url": "https://chromium.googlesource.com/chromium/src/+archive/ed44bc873f9ef776a2ef1ccb90252a6de5666cd6/third_party/fontconfig.tar.gz",
+        "condition": system == "linux",
+        "ignore_in_git": True,
+    },
+    '../third_party/fontconfig/src': {
+        "type": "http",
+        "url": "https://chromium.googlesource.com/external/fontconfig/+archive/14d466b30a8ab4a9d789977ed94f2c30e7209267.tar.gz",
+        "condition": system == "linux",
+        "require": ["../third_party/fontconfig"],
+        "ignore_in_git": True,
+    },
 }
