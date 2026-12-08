@@ -1,1 +1,3 @@
 adapt-lynx-perfetto-trace.patch
+bb38f8914-fix-wasm-load-elimination-phi.patch
+d7795fe62-validate-wrapped-function-arguments.patch

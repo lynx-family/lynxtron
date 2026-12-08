@@ -1,0 +1,20 @@
+From bb38f8914db99bd3bed6758132b104a9af00ca04 Mon Sep 17 00:00:00 2001
+From: Jakob Kummerow <jkummerow@chromium.org>
+Date: Thu, 23 Apr 2026 13:49:16 +0000
+Subject: [PATCH] [wasm][turboshaft] Fix Phi handling in Wasm Load Elimination
+
+Upstream: bb38f8914db99bd3bed6758132b104a9af00ca04
+Bug: 505481948
+
+diff --git a/src/compiler/turboshaft/wasm-load-elimination-reducer.h b/src/compiler/turboshaft/wasm-load-elimination-reducer.h
+--- a/src/compiler/turboshaft/wasm-load-elimination-reducer.h
++++ b/src/compiler/turboshaft/wasm-load-elimination-reducer.h
+@@ -977,6 +977,8 @@ void WasmLoadEliminationAnalyzer::ProcessPhi(OpIndex op_idx, const PhiOp& phi) {
+     }
+     if (same_inputs) {
+       replacements_[op_idx] = first;
++    } else {
++      replacements_[op_idx] = OpIndex::Invalid();
+     }
+   }
+ }

@@ -1,0 +1,32 @@
+From d7795fe62100b2f9571aba2e5972a6a6914c1c7b Mon Sep 17 00:00:00 2001
+From: Arash Kazemi <arashk@chromium.org>
+Date: Thu, 10 Sep 2026 11:42:21 +0000
+Subject: [PATCH] [parser][sandbox] Validate Code::kMaxArguments for wrapped functions
+
+Upstream: d7795fe62100b2f9571aba2e5972a6a6914c1c7b
+Bug: 554034656
+
+diff --git a/src/interpreter/bytecode-array-builder.cc b/src/interpreter/bytecode-array-builder.cc
+--- a/src/interpreter/bytecode-array-builder.cc
++++ b/src/interpreter/bytecode-array-builder.cc
+@@ -53,7 +53,7 @@ BytecodeArrayBuilder::BytecodeArrayBuilder(
+       bytecode_generated_(false),
+       constant_array_builder_(zone),
+       handler_table_builder_(zone),
+-      parameter_count_(parameter_count),
++      parameter_count_(base::checked_cast<uint16_t>(parameter_count)),
+       max_arguments_(0),
+       local_register_count_(locals_count),
+       register_allocator_(fixed_register_count()),
+diff --git a/src/parsing/parser.cc b/src/parsing/parser.cc
+--- a/src/parsing/parser.cc
++++ b/src/parsing/parser.cc
+@@ -911,6 +911,8 @@ ZonePtrList<const AstRawString>* Parser::PrepareWrappedArguments(
+   DirectHandle<FixedArray> arguments =
+       maybe_wrapped_arguments_.ToHandleChecked();
+   int arguments_length = arguments->length();
++  SBXCHECK_LE(static_cast<uint32_t>(arguments_length),
++              static_cast<uint32_t>(Code::kMaxArguments - kJSArgcReceiverSlots));
+   ZonePtrList<const AstRawString>* arguments_for_wrapped_function =
+       zone->New<ZonePtrList<const AstRawString>>(arguments_length, zone);
+   for (int i = 0; i < arguments_length; i++) {
