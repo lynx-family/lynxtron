@@ -11,6 +11,7 @@
     "vendor/",
     "cli.js",
     "runtime-config.js",
+    "fuses-packaging.js",
     "autolink-packaging.js",
     "README.md",
     "package.json"

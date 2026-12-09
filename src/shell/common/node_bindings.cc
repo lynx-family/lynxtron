@@ -217,7 +217,7 @@ bool IsAllowedOption(const std::string_view option) {
   });
 
   if (debug_options.contains(option)) {
-    return true;
+    return lynxtron::fuses::IsNodeCliInspectEnabled();
   }
 
   return options.contains(option);

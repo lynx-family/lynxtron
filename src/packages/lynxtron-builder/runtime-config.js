@@ -159,10 +159,50 @@ function applyArchitectureToConfig(
   return config;
 }
 
+function hasPrepackagedArgument(args) {
+  return args.some(arg =>
+    ['--prepackaged', '--pd'].includes(arg) ||
+    arg.startsWith('--prepackaged=') || arg.startsWith('--pd=')
+  );
+}
+
 function prepareUniversalPackaging({ config, configPath, outAppPath }) {
   return {
     config: sanitizeBuilderConfig(config),
     args: ['-c', configPath, '--mac', '--prepackaged', outAppPath, '--universal'],
+  };
+}
+
+// Use electron-builder's config names, but never its Electron-specific wire.
+const SUPPORTED_FUSES = new Set([
+  'runAsNode',
+  'enableNodeOptionsEnvironmentVariable',
+  'enableNodeCliInspectArguments',
+  'enableEmbeddedAsarIntegrityValidation',
+  'onlyLoadAppFromAsar',
+]);
+
+function resolveFuseConfig(variant = 'release', overrides = {}) {
+  if (variant !== 'release' && variant !== 'devtool') {
+    throw new Error(`Unknown runtime variant for fuse policy: ${variant}`);
+  }
+  if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) {
+    throw new TypeError('electronFuses must be an object');
+  }
+  for (const [key, value] of Object.entries(overrides)) {
+    if (!SUPPORTED_FUSES.has(key)) {
+      throw new Error(`Unsupported Lynxtron electronFuses option: ${key}`);
+    }
+    if (typeof value !== 'boolean') {
+      throw new TypeError(`electronFuses.${key} must be a boolean`);
+    }
+  }
+  const enabled = variant === 'devtool';
+  return {
+    runAsNode: enabled,
+    enableNodeOptionsEnvironmentVariable: enabled,
+    enableNodeCliInspectArguments: enabled,
+    ...overrides,
   };
 }
 
@@ -197,12 +237,15 @@ function prepareRuntimeConfig({
     defaultArch
   );
 
+  config.electronFuses = resolveFuseConfig(variant, config.electronFuses);
   delete config.lynxtron;
 
   const effectiveVersion = config.electronVersion || lynxtronVersion;
   if (!config.electronVersion) config.electronVersion = effectiveVersion;
   const hasCustomRuntime = Boolean(config.electronDownload || config.electronDist);
-  const useNpmRuntime = runtimeDistribution === 'npm' && !hasCustomRuntime;
+  const prepackaged = hasPrepackagedArgument(forwardedArgs);
+  const useNpmRuntime =
+    runtimeDistribution === 'npm' && !hasCustomRuntime && !prepackaged;
   if (useNpmRuntime) {
     if (forwardedArgs.includes('--mas')) {
       throw new Error('MAS npm runtimes are not published. Configure electronDist or electronDownload explicitly.');
@@ -210,7 +253,7 @@ function prepareRuntimeConfig({
     runtimeArtifacts.getRuntimePackageName({ platform: resolvedPlatform, arch: resolvedArch, variant });
   }
 
-  if (!useNpmRuntime && !hasCustomRuntime) {
+  if (!useNpmRuntime && !hasCustomRuntime && !prepackaged) {
     // Keep this mirror declaration compatible with downstream archive preparation.
     config.electronDownload = {
       version: effectiveVersion,
@@ -240,12 +283,14 @@ function prepareRuntimeConfig({
 module.exports = {
   applyArchitectureToConfig,
   isUniversalFromConfig,
+  hasPrepackagedArgument,
   prepareRuntimeConfig,
   prepareUniversalPackaging,
   resolveArchitecture,
   resolveBuildPlan,
   resolveCliArchitectures,
   resolveConfiguredArchitectures,
+  resolveFuseConfig,
   resolveTargetPlatform,
   sanitizeBuilderConfig,
 };

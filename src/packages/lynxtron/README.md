@@ -40,14 +40,22 @@ Supported npm runtime targets: macOS arm64/x64, Linux x64, Windows x64. Package 
 
 ```bash
 npx lynxtron-fuses read
-npx lynxtron-fuses write runAsNode=off embeddedAsarIntegrityValidation=on onlyLoadAppFromAsar=on
+npx lynxtron-fuses write --app "/path/to/packaged/Lynxtron.app" runAsNode=off nodeOptions=off nodeCliInspect=off
 npx lynxtron-fuses read --app "C:\\path\\to\\lynxtron"
-npx lynxtron-fuses write --binary "C:\\path\\to\\lynxtron.exe" nodeOptions=off
+npx lynxtron-fuses write --binary "C:\\path\\to\\lynxtron.dll" nodeOptions=off
 ```
 
 When `--app` points at a packaged app, Lynxtron prefers the real runtime binary:
 - macOS: `Contents/Frameworks/Lynxtron Framework.framework/Lynxtron Framework`
 - Windows: `lynxtron.dll`
+
+Always write Fuses on a copied packaging output **before signing**, not the
+installed developer runtime or a shared download cache. For Linux, pass
+`--binary` with the packaged executable. `lynxtron-builder` applies and verifies
+the Release Node policy automatically; see its README for overrides and
+compatibility notes (notably `child_process.fork()` and `NODE_EXTRA_CA_CERTS`).
+The `nodeCliInspect` Fuse gates normal app CLI/debug-signal startup, not trusted
+JavaScript's `inspector.open()` or standalone Run-as-Node CLI flags.
 
 - Fuse API:
 
