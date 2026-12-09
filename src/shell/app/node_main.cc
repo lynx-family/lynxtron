@@ -13,6 +13,7 @@
 
 #include "base/base_paths.h"
 #include "base/command_line.h"
+#include "base/environment.h"
 #include "base/files/file.h"
 #include "base/files/file_path.h"
 #include "base/files/memory_mapped_file.h"
@@ -24,6 +25,7 @@
 #include "gin/v8_initializer.h"
 #include "shell/app/javascript_environment.h"
 #include "shell/app/uv_stdio_fix.h"
+#include "shell/common/fuses.h"
 #include "shell/common/lynxtron_command_line.h"
 #include "shell/common/lynxtron_paths.h"
 #include "shell/common/node_bindings.h"
@@ -47,6 +49,15 @@ int RunNodeMain() {
       node::ProcessInitializationFlags::kNoInitializeV8 |
       node::ProcessInitializationFlags::kNoInitializeNodeV8Platform |
       node::ProcessInitializationFlags::kEnableStdioInheritance;
+
+  // Run-as-Node keeps Node's CLI semantics, but must honor the environment fuse
+  // before Node reads either options or additional certificate authorities.
+  if (!fuses::IsNodeOptionsEnabled()) {
+    auto os_env = base::Environment::Create();
+    os_env->UnSetVar("NODE_OPTIONS");
+    os_env->UnSetVar("NODE_EXTRA_CA_CERTS");
+    process_flags |= node::ProcessInitializationFlags::kDisableNodeOptionsEnv;
+  }
 
   lynxtron::NodeBindings::RegisterBuiltinBindings();
 

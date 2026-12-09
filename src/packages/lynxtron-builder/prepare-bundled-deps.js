@@ -24,6 +24,18 @@ const vendorPath = path.join(packagePath, 'vendor');
 // Keep these in sync with patches/*.patch; a missing marker aborts publishing.
 const PATCH_VERIFICATIONS = [
   {
+    file: 'node_modules/app-builder-lib/out/platformPackager.js',
+    marker: 'await require("../../../../fuses-packaging.js").applyPackagedFuses(packContext);',
+  },
+  {
+    file: 'node_modules/app-builder-lib/out/macPackager.js',
+    marker: 'await require("../../../../fuses-packaging.js").preparePrepackagedMac',
+  },
+  {
+    file: 'node_modules/app-builder-lib/out/winPackager.js',
+    marker: 'this.shouldSignFile(file, file.toLowerCase() === "lynxtron.dll")',
+  },
+  {
     file: 'node_modules/app-builder-lib/out/electron/electronVersion.js',
     marker: 'const electronPackages = ["lynxtron"];',
   },

@@ -309,10 +309,47 @@ diff --git a/node_modules/app-builder-lib/out/util/electronGet.js b/node_modules
                  mirrorOptions: {
                      mirror: mirror || undefined,
 diff --git a/node_modules/app-builder-lib/out/platformPackager.js b/node_modules/app-builder-lib/out/platformPackager.js
-index 4be3489..ccfa7dd 100644
 --- a/node_modules/app-builder-lib/out/platformPackager.js
 +++ b/node_modules/app-builder-lib/out/platformPackager.js
-@@ -426,6 +426,7 @@ class PlatformPackager {
+@@ -102,6 +102,7 @@
+             platformSpecificBuildOptions: this.platformSpecificBuildOptions,
+             targets,
+         });
++        await require("../../../../fuses-packaging.js").verifyPackagedFuses(this, appOutDir);
+         this.packageInDistributableFormat(appOutDir, arch, targets, taskManager);
+     }
+     packageInDistributableFormat(appOutDir, arch, targets, taskManager) {
+@@ -144,6 +145,7 @@
+     async doPack(packOptions) {
+         var _a;
+         if (this.packagerOptions.prepackaged != null) {
++            await require("../../../../fuses-packaging.js").verifyPackagedFuses(this, packOptions.appOutDir);
+             return;
+         }
+         if (this.info.cancellationToken.cancelled) {
+@@ -257,11 +259,7 @@
+     }
+     // the fuses MUST be flipped right before signing
+     async doAddElectronFuses(packContext) {
+-        if (this.config.electronFuses == null) {
+-            return;
+-        }
+-        const fuseConfig = await this.generateFuseConfig(this.config.electronFuses);
+-        await this.addElectronFuses(packContext, fuseConfig);
++        await require("../../../../fuses-packaging.js").applyPackagedFuses(packContext);
+     }
+     async generateFuseConfig(fuses) {
+         const { FuseVersion, FuseV1Options } = await (0, dynamicImport_1.dynamicImport)("@electron/fuses");
+@@ -338,6 +336,8 @@
+         else if (this.info.filterPackagerEventListeners("afterSign", "user").length) {
+             builder_util_1.log.warn(null, `skipping "afterSign" hook as no signing occurred, perhaps you intended "afterPack"?`);
+         }
++        await require("../../../../fuses-packaging.js").verifyPackagedFuses(this, require("../../../../fuses-packaging.js").packagedAppPath(packContext));
++        return didSign;
+     }
+     // eslint-disable-next-line
+     createTransformerForExtraFiles(packContext) {
+@@ -426,6 +426,7 @@
          return Promise.resolve(null);
      }
      async computeAsarOptions(customBuildOptions) {
@@ -414,3 +451,35 @@ index c967753..82f1fa7 100644
      if (process.env.ALLOW_ELECTRON_BUILDER_AS_PRODUCTION_DEPENDENCY !== "true") {
          deps.push("electron-builder");
      }
+diff --git a/node_modules/app-builder-lib/out/macPackager.js b/node_modules/app-builder-lib/out/macPackager.js
+--- a/node_modules/app-builder-lib/out/macPackager.js
++++ b/node_modules/app-builder-lib/out/macPackager.js
+@@ -278,10 +278,16 @@
+                 targets,
+             });
+         }
++        else {
++            await require("../../../../fuses-packaging.js").preparePrepackagedMac(this, appPath, outDir, arch, targets);
++        }
++        await require("../../../../fuses-packaging.js").verifyPackagedFuses(this, appPath);
+         this.packageInDistributableFormat(appPath, arch, targets, taskManager);
+     }
+     async signMas(appPath, outDir, platformConfig, arch) {
++        await require("../../../../fuses-packaging.js").verifyPackagedFuses(this, appPath);
+         const signed = await this.sign(appPath, outDir, platformConfig.config, arch, true);
++        await require("../../../../fuses-packaging.js").verifyPackagedFuses(this, appPath);
+         return signed;
+     }
+     /**
+diff --git a/node_modules/app-builder-lib/out/winPackager.js b/node_modules/app-builder-lib/out/winPackager.js
+--- a/node_modules/app-builder-lib/out/winPackager.js
++++ b/node_modules/app-builder-lib/out/winPackager.js
+@@ -246,7 +246,7 @@
+             if (file === exeFileName) {
+                 await this.signAndEditResources(path.join(packContext.appOutDir, exeFileName), packContext.arch, packContext.outDir, path.basename(exeFileName, ".exe"), this.platformSpecificBuildOptions.requestedExecutionLevel);
+             }
+-            else if (this.shouldSignFile(file)) {
++            else if (this.shouldSignFile(file, file.toLowerCase() === "lynxtron.dll")) {
+                 await this.signIf(path.join(packContext.appOutDir, file));
+             }
+         }
