@@ -14,6 +14,7 @@
 #include "base/files/file_path.h"
 #include "shell/api/api_base_window.h"
 #include "shell/api/lynx_view/lynx_view.h"
+#include "shell/api/lynx_view/lynx_view_builder.h"
 #include "shell/api/lynx_view/lynx_view_client.h"
 #include "shell/common/gin_helper/dictionary.h"
 #include "shell/common/gin_helper/error_thrower.h"
@@ -160,6 +161,7 @@ class LynxWindow : public BaseWindow, public lynxtron::LynxViewClient {
 
   bool software_render_ = false;
   std::vector<std::string> node_integration_preload_ = {};
+  std::optional<LynxGroupPreference> lynx_group_;
   std::unique_ptr<LynxView> lynx_view_;
   static bool lynx_global_init_;
   bool enable_fps_monitor_ = false;
