@@ -279,6 +279,20 @@ LynxWindow::LynxWindow(gin::Arguments* args,
   if (ExtractOptionalDictionary(args->isolate(), options,
                                 options::kLynxPreference, &lynx_preference)) {
     AppendLynxPreferencePreload(lynx_preference, &node_integration_preload_);
+    gin_helper::Dictionary group;
+    if (lynx_preference.Get("lynxGroup", &group)) {
+      auto& preference = lynx_group_.emplace();
+      group.Get("groupId", &preference.id);
+      group.Get("groupName", &preference.name);
+      group.Get("preloadJSPaths", &preference.preload_js_paths);
+      for (auto& path : preference.preload_js_paths) {
+        GURL url(path);
+        path = url.SchemeIsFile()
+                   ? url.spec()
+                   : FilePathToFileURL(base::FilePath::FromUTF8Unsafe(path))
+                         .spec();
+      }
+    }
   }
 
   // transparent
@@ -546,7 +560,8 @@ void LynxWindow::EnsureLynxView(const std::string* testbench_url) {
       .SetScreenSize(metrics.width, metrics.height, metrics.device_pixel_ratio)
       .SetFrame(0, 0, metrics.width, metrics.height)
       .SetNodeIntegrationPreload(node_integration_preload_)
-      .SetLynxWindow(GetWeakPtr());
+      .SetLynxWindow(GetWeakPtr())
+      .SetLynxGroup(lynx_group_);
 #if ENABLE_TESTBENCH_REPLAY
   if (testbench_url) {
     builder.SetTestbenchReplayUrl(*testbench_url);
