@@ -13,6 +13,7 @@
 #include "base/logging.h"
 #include "base/path_service.h"
 #include "build/build_config.h"
+#include "lynx/platform/embedder/public/lynx_group.h"
 #include "lynx/platform/embedder/public/lynx_view.h"
 #if ENABLE_HEADLESS
 #include "lynx/platform/embedder/public/lynx_windowless_renderer.h"
@@ -62,6 +63,19 @@ LynxViewBuilder& LynxViewBuilder::SetFrame(float x,
 LynxViewBuilder& LynxViewBuilder::SetICUDataPath(
     const std::string& icu_data_path) {
   impl_->builder.SetICUDataPath(icu_data_path);
+  return *this;
+}
+
+LynxViewBuilder& LynxViewBuilder::SetLynxGroup(
+    const std::optional<LynxGroupPreference>& preference) {
+  if (!preference ||
+      (preference->id == "-1" && preference->preload_js_paths.empty())) {
+    return *this;
+  }
+  auto group =
+      std::make_shared<lynx::pub::LynxGroup>(preference->name, preference->id);
+  group->SetPreloadJSPaths(preference->preload_js_paths);
+  impl_->builder.SetLynxGroup(std::move(group));
   return *this;
 }
 

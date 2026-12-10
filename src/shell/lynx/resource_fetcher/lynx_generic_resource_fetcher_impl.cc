@@ -44,6 +44,8 @@ void FetchResourceOnUIThread(
     base::WeakPtr<api::LynxWindow> lynx_window) {
   DCHECK_CURRENTLY_ON(GlobalThread::UI);
   if (!lynx_window) {
+    CompleteWithError(response, resource_fetcher::kDefaultErrorCode,
+                      "Resource window was destroyed");
     return;
   }
 
@@ -60,6 +62,8 @@ void FetchResourceOnUIThread(
       request, response, url, lynx_window->weak_map_id(),
       [request, response, lynx_window, url]() {
         if (!lynx_window) {
+          CompleteWithError(response, resource_fetcher::kDefaultErrorCode,
+                            "Resource window was destroyed");
           return;
         }
         if (resource_fetcher::TryLoadFileResource(url, response)) {
