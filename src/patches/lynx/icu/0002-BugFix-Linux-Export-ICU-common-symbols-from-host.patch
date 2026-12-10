@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynxtron Authors <scripts@lynxtron>
+Date: Wed, 9 Dec 2026 12:00:00 +0800
+Subject: [PATCH] [BugFix][Linux] Export ICU common symbols from the host
+
+The Linux plugin shared library resolves ICU BiDi APIs from the host. The
+default hidden visibility prevents the executable from exporting those APIs
+and makes the final link fail with "non-exported symbol ... referenced by
+the plugin DSO".
+
+Apply the default-visibility config after the compiler defaults for the ICU
+common library on Linux.
+---
+ BUILD.gn | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/BUILD.gn b/BUILD.gn
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -405,5 +405,10 @@ source_set("icuuc_public") {
+ generate_icuuc("icuuc_private") {
+   extra_configs = []
++  if (is_linux && current_toolchain == default_toolchain) {
++    # The Linux plugin resolves ICU common APIs from the host executable.
++    extra_configs += [ "//build/config/gcc:symbol_visibility_default" ]
++  }
++
+   if (icu_is_in_fuchsia) {
+       # See similar stanza above for details.
+       extra_configs += icu_fuchsia_extra_configs

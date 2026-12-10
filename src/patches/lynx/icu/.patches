@@ -1,1 +1,2 @@
 0001-BugFix-Restore-platform-specific-icudtl.dat.patch
+0002-BugFix-Linux-Export-ICU-common-symbols-from-host.patch

@@ -1,0 +1,38 @@
+From caf21a8f419a0c26cc41ee1fcfbe3f56947d83a6 Mon Sep 17 00:00:00 2001
+From: Lynxtron Authors <scripts@lynxtron>
+Date: Tue, 8 Dec 2026 21:03:10 +0800
+Subject: [PATCH] [BugFix][Linux] Export wuffs symbols from the host
+
+The Linux plugin shared library references the Wuffs GIF decoder linked into
+the lynxtron executable through skia. With the default hidden visibility
+those definitions are missing from the dynamic symbol table, so the final
+link fails with e.g.:
+
+  ld.lld: error: non-exported symbol 'wuffs_gif__decoder__initialize'
+  ... referenced by the plugin DSO
+
+Compile the wuffs target with default visibility on Linux.
+---
+ secondary/third_party/wuffs/BUILD.gn | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/secondary/third_party/wuffs/BUILD.gn b/secondary/third_party/wuffs/BUILD.gn
+index 1a57a31..a5394b3 100644
+--- a/secondary/third_party/wuffs/BUILD.gn
++++ b/secondary/third_party/wuffs/BUILD.gn
+@@ -18,6 +18,12 @@ config("wuffs_public") {
+ source_set("wuffs") {
+   public_configs = [ ":wuffs_public" ]
+ 
++  if (is_linux) {
++    # The Linux plugin resolves the Wuffs decoders from the host executable.
++    configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++    configs += [ "//build/config/gcc:symbol_visibility_default" ]
++  }
++
+   defines = [
+     # Copy/pasting from "../externals/wuffs/release/c/wuffs-*.c":
+     #
+-- 
+2.56.1
+

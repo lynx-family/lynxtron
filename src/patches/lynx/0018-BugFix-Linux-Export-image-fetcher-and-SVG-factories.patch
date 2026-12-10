@@ -1,0 +1,55 @@
+From 77017a9281d7207ea89dadb4bb050f389053f5e4 Mon Sep 17 00:00:00 2001
+From: Lynxtron Authors <scripts@lynxtron>
+Date: Tue, 8 Dec 2026 21:02:13 +0800
+Subject: [PATCH] [BugFix][Linux] Export image fetcher and SVG factories from
+ the host
+
+The Linux plugin shared library references clay::ImageFetcher::Create() and
+clay::SVGDom::Create(), which are defined in the lynxtron executable. With
+the default hidden visibility they are missing from the dynamic symbol
+table, so the host link fails with "non-exported symbol ... referenced by
+the plugin DSO".
+
+Compile the codec and svg targets with default visibility on Linux.
+---
+ lynx/clay/shell/platform/common/desktop/codec/BUILD.gn | 6 ++++++
+ lynx/clay/shell/platform/common/desktop/svg/BUILD.gn   | 6 ++++++
+ 2 files changed, 12 insertions(+)
+
+diff --git a/clay/shell/platform/common/desktop/codec/BUILD.gn b/clay/shell/platform/common/desktop/codec/BUILD.gn
+index 92f7c05e7eb..ba5d37b557d 100644
+--- a/clay/shell/platform/common/desktop/codec/BUILD.gn
++++ b/clay/shell/platform/common/desktop/codec/BUILD.gn
+@@ -4,6 +4,12 @@
+ import("../../../../../common/config.gni")
+ 
+ source_set("codec") {
++  if (is_linux) {
++    # The Linux plugin resolves ImageFetcher::Create() from the host.
++    configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++    configs += [ "//build/config/gcc:symbol_visibility_default" ]
++  }
++
+   sources = [
+     "desktop_image.cc",
+     "desktop_image.h",
+diff --git a/clay/shell/platform/common/desktop/svg/BUILD.gn b/clay/shell/platform/common/desktop/svg/BUILD.gn
+index e23896bfab4..1e4a7142dd3 100644
+--- a/clay/shell/platform/common/desktop/svg/BUILD.gn
++++ b/clay/shell/platform/common/desktop/svg/BUILD.gn
+@@ -5,6 +5,12 @@ import("//${lynx_dir}/build_overrides/svg_dom.gni")
+ import("../../../../../common/config.gni")
+ 
+ source_set("svg") {
++  if (is_linux) {
++    # The Linux plugin resolves SVGDom::Create() from the host executable.
++    configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++    configs += [ "//build/config/gcc:symbol_visibility_default" ]
++  }
++
+   sources = [
+     "skity_svg_canvas_delegate.h",
+     "skity_svg_dom.cc",
+-- 
+2.56.1
+

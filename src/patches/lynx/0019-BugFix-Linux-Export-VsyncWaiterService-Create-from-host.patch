@@ -1,0 +1,32 @@
+From eeca2b6f8fada8e5c4f77700fe8a29f040a87df6 Mon Sep 17 00:00:00 2001
+From: Lynxtron Authors <scripts@lynxtron>
+Date: Tue, 8 Dec 2026 21:02:47 +0800
+Subject: [PATCH] [BugFix][Linux] Export VsyncWaiterService::Create() from the
+ host
+
+The Linux plugin shared library references clay::VsyncWaiterService::Create()
+from the lynxtron executable. Mark the factory with default visibility so the host
+keeps exporting it when the default symbol visibility is hidden.
+---
+ lynx/clay/shell/common/services/vsync_waiter_service.h | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/clay/shell/common/services/vsync_waiter_service.h b/clay/shell/common/services/vsync_waiter_service.h
+index 0039fdf3450..9a62a1a3ec5 100644
+--- a/clay/shell/common/services/vsync_waiter_service.h
++++ b/clay/shell/common/services/vsync_waiter_service.h
+@@ -19,6 +19,11 @@ class VsyncWaiterService
+     : public clay::Service<VsyncWaiterService, clay::Owner::kPlatform,
+                            clay::ServiceFlags::kMultiThread> {
+  public:
++  // The Linux plugin shared library resolves this factory from the host, so
++  // keep the definition in the executable's dynamic symbol table.
++#if defined(__GNUC__)
++  __attribute__((visibility("default")))
++#endif
+   static std::shared_ptr<VsyncWaiterService> Create();
+ 
+   virtual std::unique_ptr<VsyncWaiter> CreateVsyncWaiter(
+-- 
+2.56.1
+
