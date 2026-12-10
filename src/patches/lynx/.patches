@@ -9,3 +9,5 @@
 0015-Revert-BugFix-Desktop-Fix-deadlock-of-vsync-for-maco.patch
 0016-BugFix-Harmony-Select-headless-graphics-and-platform-sources.patch
 0017-Feature-Harmony-Use-Node-owned-desktop-runtime.patch
+0018-BugFix-Linux-Export-image-fetcher-and-SVG-factories.patch
+0019-BugFix-Linux-Export-VsyncWaiterService-Create-from-host.patch
