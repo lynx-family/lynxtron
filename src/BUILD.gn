@@ -428,6 +428,35 @@ if (is_mac) {
   ]
 }
 
+source_set("global_delegate_registry") {
+  sources = [
+    "shell/common/global_delegate_registry.cc",
+    "shell/common/global_delegate_registry.h",
+  ]
+  public_configs = [ ":lynxtron_lib_config" ]
+}
+
+source_set("log_sink") {
+  sources = [ "shell/common/log_sink.h" ]
+  public_deps = [
+    ":global_delegate_registry",
+    "//base",
+  ]
+}
+
+source_set("default_log_sink") {
+  sources = [
+    "shell/common/default_log_sink.cc",
+    "shell/common/default_log_sink.h",
+  ]
+  public_deps = [ ":log_sink" ]
+}
+
+source_set("default_log_sink_registration") {
+  sources = [ "shell/common/default_log_sink_registration.cc" ]
+  public_deps = [ ":default_log_sink" ]
+}
+
 source_set("lynxtron_lib") {
   public_configs = [
     ":lynxtron_lib_config",
@@ -448,6 +477,7 @@ source_set("lynxtron_lib") {
   ]
 
   deps = [
+    ":log_sink",
     ":lynxtron_generate_node_defines",
     ":lynxtron_js2c",
     ":lynxtron_version_header",
@@ -467,6 +497,7 @@ source_set("lynxtron_lib") {
     "//v8:v8_libplatform",
   ]
   deps += lynxtron_lib_extra_deps
+  deps += [ lynxtron_log_sink_registration ]
 
   deps += lynxtron_resource_fetcher_deps
 
@@ -590,8 +621,6 @@ source_set("lynxtron_lib") {
     "shell/common/file_url_util.h",
     "shell/common/fuses.cc",
     "shell/common/fuses.h",
-    "shell/common/global_delegate_registry.cc",
-    "shell/common/global_delegate_registry.h",
     "shell/common/global_thread.cc",
     "shell/common/global_thread.h",
     "shell/common/io_thread.cc",
@@ -1248,8 +1277,42 @@ dist_zip("lynxtron_dist_zip") {
   outputs = [ "$root_build_dir/dist.zip" ]
 }
 
+test("log_sink_unittests") {
+  sources = [
+    "shell/common/default_log_sink_registration_unittest.cc",
+    "shell/common/default_log_sink_unittest.cc",
+    "shell/common/log_sink_unittest.cc",
+    "shell/common/logging.cc",
+  ]
+  defines = [ "lynx_EXPORTS" ]
+  deps = [
+    ":default_log_sink_registration",
+    "//base/test:test_support",
+    "//testing/gmock",
+    "//testing/gtest",
+    "//testing/gtest:gtest_main",
+  ]
+}
+
+test("logging_unittests") {
+  sources = [
+    "shell/common/logging.cc",
+    "shell/common/logging_unittest.cc",
+  ]
+
+  # The test defines the Lynx C API entry points, including on Windows.
+  defines = [ "lynx_EXPORTS" ]
+  deps = [
+    ":log_sink",
+    "//base/test:test_support",
+    "//testing/gtest",
+    "//testing/gtest:gtest_main",
+  ]
+}
+
 test("lynxtron_unittests") {
   deps = [
+    ":default_log_sink",
     ":lynxtron_lib",
     "shell/ui/skia:skia_ext",
     "//base",
@@ -1279,7 +1342,9 @@ test("lynxtron_unittests") {
     libs = [ "Wintrust.lib" ]
   }
   sources = [
+    "shell/common/default_log_sink_unittest.cc",
     "shell/common/global_thread_unittest.cc",
+    "shell/common/log_sink_unittest.cc",
     "shell/common/v8_util_unittest.cc",
     "shell/common/v8_value_converter_impl_unittest.cc",
     "shell/test/lynxtron_test_suite.cc",
