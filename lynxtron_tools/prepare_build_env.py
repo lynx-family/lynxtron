@@ -1,6 +1,7 @@
 # Copyright 2025 The Lynxtron Authors. All rights reserved.
 # Licensed under the Apache License Version 2.0 that can be found in the
 # LICENSE file in the root directory of this source tree.
+import argparse
 import os
 import platform
 import sys
@@ -54,7 +55,7 @@ def configure_habitat_environment():
     os.environ["HABITAT_CONCURRENCY"] = HABITAT_CONCURRENCY
 
 
-def main():
+def main(*, skip_cache_fill=False):
     start_cwd = os.getcwd()
     system = platform.system().lower()
     if system == "windows":
@@ -74,36 +75,39 @@ def main():
     abort_am_sessions()
     print(f"{COLORED_YELLOW_MSG}sync lynxtron dependencies............{COLORED_PRINT_END}")
     os.chdir(src_dir)
+    sync_args = "sync . -f --no-history"
+    if skip_cache_fill:
+        sync_args += " --read-only-cache"
     if system == "windows":
-        sync_lynxtron_cmd = f"powershell.exe -ExecutionPolicy Bypass -NoProfile -NonInteractive -File \"{hab}\" sync . -f --no-history --target lynxtron"
+        sync_lynxtron_cmd = f"powershell.exe -ExecutionPolicy Bypass -NoProfile -NonInteractive -File \"{hab}\" {sync_args} --target lynxtron"
     else:
-        sync_lynxtron_cmd = f"\"{hab}\" sync . -f --no-history --target lynxtron"
+        sync_lynxtron_cmd = f"\"{hab}\" {sync_args} --target lynxtron"
     return_code = run_habitat_sync(sync_lynxtron_cmd, "sync lynxtron dependencies")
     if return_code != 0:
         print(f"{COLORED_YELLOW_MSG}sync lynxtron dependencies failed, exit{COLORED_PRINT_END}")
         return return_code
     print(f"{COLORED_YELLOW_MSG}sync tools dependencies............{COLORED_PRINT_END}")
     if system == "windows":
-        sync_tools_cmd = f"powershell.exe -ExecutionPolicy Bypass -NoProfile -NonInteractive -File \"{hab}\" sync . -f --no-history --target tools --target-only"
+        sync_tools_cmd = f"powershell.exe -ExecutionPolicy Bypass -NoProfile -NonInteractive -File \"{hab}\" {sync_args} --target tools --target-only"
     else:
-        sync_tools_cmd = f"\"{hab}\" sync . -f --no-history --target tools --target-only"
+        sync_tools_cmd = f"\"{hab}\" {sync_args} --target tools --target-only"
     return_code = run_habitat_sync(sync_tools_cmd, "sync tools dependencies")
     if return_code != 0:
         print(f"{COLORED_YELLOW_MSG}sync tools dependencies failed, exit{COLORED_PRINT_END}")
         return return_code
     if system == "windows":
-        sync_tools_shared_cmd = f"powershell.exe -ExecutionPolicy Bypass -NoProfile -NonInteractive -File \"{hab}\" sync . -f --no-history --target tools_shared --target-only"
+        sync_tools_shared_cmd = f"powershell.exe -ExecutionPolicy Bypass -NoProfile -NonInteractive -File \"{hab}\" {sync_args} --target tools_shared --target-only"
     else:
-        sync_tools_shared_cmd = f"\"{hab}\" sync . -f --no-history --target tools_shared --target-only"
+        sync_tools_shared_cmd = f"\"{hab}\" {sync_args} --target tools_shared --target-only"
     return_code = run_habitat_sync(sync_tools_shared_cmd, "sync tools_shared dependencies")
     if return_code != 0:
         print(f"{COLORED_YELLOW_MSG}sync tools_shared dependencies failed, exit{COLORED_PRINT_END}")
         return return_code
     print(f"{COLORED_YELLOW_MSG}sync lynx dependencies............{COLORED_PRINT_END}")
     if system == "windows":
-        lynx_sync_cmd = f"powershell.exe -ExecutionPolicy Bypass -NoProfile -NonInteractive -File \"{hab}\" sync . -f --no-history --target lynx --target-only"
+        lynx_sync_cmd = f"powershell.exe -ExecutionPolicy Bypass -NoProfile -NonInteractive -File \"{hab}\" {sync_args} --target lynx --target-only"
     else:
-        lynx_sync_cmd = f"\"{hab}\" sync . -f --no-history --target lynx --target-only"
+        lynx_sync_cmd = f"\"{hab}\" {sync_args} --target lynx --target-only"
     return_code = run_habitat_sync(lynx_sync_cmd, "sync lynx dependencies")
     if return_code != 0:
         print(f"{COLORED_RED_MSG}sync lynx dependencies failed, exit{COLORED_PRINT_END}")
@@ -175,7 +179,14 @@ def main():
 
 
 if __name__ == "__main__":
-    exit_code = main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--skip-cache-fill",
+        action="store_true",
+        help="Reuse the global dependency cache without adding new downloads to it.",
+    )
+    args = parser.parse_args()
+    exit_code = main(skip_cache_fill=args.skip_cache_fill)
     if exit_code != 0:
         sys.exit(1)
     else:
