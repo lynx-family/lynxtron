@@ -27,7 +27,7 @@ runs:
         git config --global user.name "Lynxtron Scripts"
         git config --global user.email "scripts@lynxtron.com"
         source lynxtron_tools/envsetup.sh
-        python3 lynxtron_tools/prepare_build_env.py
+        python3 lynxtron_tools/prepare_build_env.py --skip-cache-fill
     - name: Build macOS Lynxtron
       shell: bash
       run: |-
