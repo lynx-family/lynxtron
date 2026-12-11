@@ -75,9 +75,9 @@ def main():
     print(f"{COLORED_YELLOW_MSG}sync lynxtron dependencies............{COLORED_PRINT_END}")
     os.chdir(src_dir)
     if system == "windows":
-        sync_lynxtron_cmd = f"powershell.exe -ExecutionPolicy Bypass -NoProfile -NonInteractive -File \"{hab}\" sync . -f --no-history --target lynxtron"
+        sync_lynxtron_cmd = f"powershell.exe -ExecutionPolicy Bypass -NoProfile -NonInteractive -File \"{hab}\" sync . -f --no-history --disable-cache --target lynxtron"
     else:
-        sync_lynxtron_cmd = f"\"{hab}\" sync . -f --no-history --target lynxtron"
+        sync_lynxtron_cmd = f"\"{hab}\" sync . -f --no-history --disable-cache --target lynxtron"
     return_code = run_habitat_sync(sync_lynxtron_cmd, "sync lynxtron dependencies")
     if return_code != 0:
         print(f"{COLORED_YELLOW_MSG}sync lynxtron dependencies failed, exit{COLORED_PRINT_END}")

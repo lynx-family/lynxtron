@@ -36,7 +36,7 @@ runs:
         git config --global user.name 'Lynxtron Scripts'
         git config --global user.email 'scripts@lynxtron.com'
         lynxtron_tools/envsetup.ps1
-        python lynxtron_tools/prepare_build_env.py
+        python .github/actions/trace_prepare.py
     - name: Build Lynxtron
       env:
         PREFER_DISCRETE_GPU: ${{ inputs.prefer-discrete-gpu }}
