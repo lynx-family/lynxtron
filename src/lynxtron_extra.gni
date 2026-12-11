@@ -11,6 +11,11 @@ declare_args() {
   lynxtron_app_resources_deps = [ "//src/shell/lynx:lynx_resources" ]
   lynxtron_lib_browser_module_list_path = []
   lynxtron_extension_extra_deps = []
+
+  # A single target registering the build's LogSink implementation. Internal
+  # builds can select another target without adding closed-source dependencies
+  # to the public defaults.
+  lynxtron_log_sink_registration = "//src:default_log_sink_registration"
   lynxtron_testbench_lynx_root = "//lynx"
   lynxtron_testbench_extra_deps = [
     "//lynx/core/services/replay",
