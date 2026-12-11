@@ -10,6 +10,7 @@ const yaml = require('js-yaml');
 const { makeUniversalApp } = require('@electron/universal');
 const {
   applyArchitectureToConfig,
+  hasPrepackagedArgument,
   prepareRuntimeConfig,
   prepareUniversalPackaging,
   resolveBuildPlan,
@@ -67,10 +68,12 @@ async function build() {
   const buildPlan = resolveBuildPlan(forwardedArgs, config, targetPlatform);
 
   try {
-    if (buildPlan.universal) {
+    if (hasPrepackagedArgument(forwardedArgs)) {
+      await runBuild(undefined, rawArgs);
+    } else if (buildPlan.universal) {
       await runBuild('--x64', rawArgs, { filterTargets: true });
       await runBuild('--arm64', rawArgs, { filterTargets: true });
-      await makeUniversal();
+      await makeUniversal(rawArgs);
     } else if (buildPlan.architectures.length > 1) {
       for (const architecture of buildPlan.architectures) {
         await runBuild(`--${architecture}`, rawArgs, { filterTargets: true });
@@ -123,18 +126,20 @@ async function runBuild(arch, rawArgs, { filterTargets = false } = {}) {
     });
   }
 
-  prepareAutoLinkPackaging({
-    config,
-    projectRoot,
-    platform: prepared.platform,
-    arch: prepared.arch,
-  });
+  if (!hasPrepackagedArgument(prepared.forwardedArgs)) {
+    prepareAutoLinkPackaging({
+      config,
+      projectRoot,
+      platform: prepared.platform,
+      arch: prepared.arch,
+    });
+  }
 
   fs.writeFileSync(tempConfigPath, JSON.stringify(config, null, 2));
 
   const electronBuilderPath = resolveElectronBuilderCli();
   const args = prepared.forwardedArgs.filter(arg =>
-    arg !== '--universal' &&
+    (!arch || arg !== '--universal') &&
     arg !== '--mas' &&
     (!arch || !resolveCliArchitectures([arg]).length)
   );
@@ -145,6 +150,7 @@ async function runBuild(arch, rawArgs, { filterTargets = false } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn('node', [electronBuilderPath, ...finalArgs], {
       stdio: 'inherit',
+      env: { ...process.env, LYNXTRON_BUILDER_MERGED_APP: '' },
     });
 
     child.on('error', reject);
@@ -158,7 +164,7 @@ async function runBuild(arch, rawArgs, { filterTargets = false } = {}) {
   });
 }
 
-async function makeUniversal() {
+async function makeUniversal(rawArgs) {
   let config = {};
   if (fs.existsSync(configPath)) {
     const yamlContent = fs.readFileSync(configPath, 'utf8');
@@ -175,6 +181,21 @@ async function makeUniversal() {
     outAppPath,
   });
 
+  // Resolve the same variant, including CLI/environment precedence, for final
+  // verification. Sanitizing the raw YAML alone would lose that policy.
+  const lynxtronPackage = getLynxtronPackage();
+  prepareRuntimeConfig({
+    config,
+    args: rawArgs,
+    env: process.env,
+    arch: 'x64',
+    platform: 'darwin',
+    defaultArch: process.arch,
+    lynxtronVersion: lynxtronPackage.version,
+    runtimeDistribution: lynxtronPackage.runtimeDistribution,
+    runtimeArtifacts: lynxtronPackage.runtimeArtifacts,
+  });
+
   const packaging = prepareUniversalPackaging({
     config,
     configPath: tempConfigPath,
@@ -187,6 +208,7 @@ async function makeUniversal() {
 
     const child = spawn('node', [electronBuilderPath, ...packaging.args], {
       stdio: 'inherit',
+      env: { ...process.env, LYNXTRON_BUILDER_MERGED_APP: outAppPath },
     });
 
     child.on('error', reject);

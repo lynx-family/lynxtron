@@ -1,8 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import lynxtronBinaryPath from './lynxtron_bin.js';
-
 const FUSE_SENTINEL = Buffer.from('dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX', 'ascii');
 const FUSE_VERSION = 1;
 const MAX_SUPPORTED_SENTINELS = 2;
@@ -31,7 +29,7 @@ export const FuseV1Options = Object.freeze({
 
 function resolveTarget(target) {
   if (target == null) {
-    return { binary: lynxtronBinaryPath };
+    return {};
   }
 
   if (typeof target === 'string') {
@@ -139,6 +137,9 @@ async function resolveBinaryPath(target) {
     return resolveAppBinaryPath(target.app);
   }
 
+  // Explicit targets (including packaging outputs) must not resolve or download
+  // the developer runtime, nor require its runtime-manager dependencies.
+  const { default: lynxtronBinaryPath } = await import('./lynxtron_bin.js');
   return path.resolve(lynxtronBinaryPath);
 }
 
