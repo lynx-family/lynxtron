@@ -9,7 +9,16 @@ import { LynxUpdateMeta } from './lynx-update-meta';
 import { Point } from '../structures/point';
 import { Rectangle } from '../structures/rectangle';
 
+export interface LynxGroupPreference {
+  /** Shared BTS context ID. Defaults to "-1" (independent). */
+  groupId?: string;
+  groupName?: string;
+  /** Local scripts evaluated in order when the BTS context is created. */
+  preloadJSPaths?: string[];
+}
+
 export interface LynxPreference {
+  lynxGroup?: LynxGroupPreference;
   /**
    * Script path to load before the Lynx page runs, mirroring Electron's
    * `webPreferences.preload` option.

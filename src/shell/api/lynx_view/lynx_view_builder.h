@@ -6,6 +6,7 @@
 #define LYNXTRON_SHELL_API_LYNX_VIEW_LYNX_VIEW_BUILDER_H_
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -28,6 +29,12 @@ class LynxWindow;
 }
 class LynxView;
 
+struct LynxGroupPreference {
+  std::string id = "-1";
+  std::string name = "default_lynx_group";
+  std::vector<std::string> preload_js_paths;
+};
+
 class LynxViewBuilder {
  public:
   LynxViewBuilder();
@@ -37,6 +44,8 @@ class LynxViewBuilder {
   LynxViewBuilder& SetFrame(float x, float y, float width, float height);
   LynxViewBuilder& SetICUDataPath(const std::string& icu_data_path);
   LynxViewBuilder& SetParent(void* parent);
+  LynxViewBuilder& SetLynxGroup(
+      const std::optional<LynxGroupPreference>& preference);
   LynxViewBuilder& SetEnableSoftwareRendering(bool enable);
   LynxViewBuilder& SetGenericResourceFetcher(
       std::shared_ptr<lynx::pub::LynxGenericResourceFetcher> fetcher);
