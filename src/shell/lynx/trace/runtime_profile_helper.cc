@@ -37,13 +37,13 @@ RuntimeProfileHelper& RuntimeProfileHelper::GetInstance() {
 
 void RuntimeProfileHelper::SetV8RuntimeProfiler(v8::Isolate* isolate) {
   auto v8_profiler =
-      lynx::runtime::profile::V8RuntimeProfilerWrapperImpl::GetInstance();
+      std::make_shared<lynx::runtime::profile::V8RuntimeProfilerWrapperImpl>();
   auto v8_isolate_instance =
       std::make_shared<LynxtronV8IsolateInstance>(isolate);
   v8_profiler->Initialize(v8_isolate_instance);
   runtime_profiler_ =
-      std::make_shared<lynx::runtime::profile::V8RuntimeProfiler>(v8_profiler,
-                                                                  true);
+      std::make_shared<lynx::runtime::profile::V8RuntimeProfiler>(
+          v8_profiler, /*is_main_thread=*/true);
   lynx::runtime::profile::RuntimeProfilerManager::GetInstance()
       ->AddRuntimeProfiler(runtime_profiler_);
 }
@@ -53,6 +53,7 @@ void RuntimeProfileHelper::RemoveV8RuntimeProfiler() {
   }
   lynx::runtime::profile::RuntimeProfilerManager::GetInstance()
       ->RemoveRuntimeProfiler(runtime_profiler_);
+  runtime_profiler_.reset();
 }
 
 }  // namespace trace

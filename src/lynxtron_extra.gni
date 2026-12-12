@@ -1,9 +1,14 @@
+import("../config.gni")
+
 declare_args() {
   # A list of extra dependencies to add to the root target. This allows a
   # checkout to add additional targets without explicitly changing any checked-
   # in files.
   lynxtron_lib_extra_configs = []
   lynxtron_lib_extra_deps = [ "//src/shell/lynx:lynx_lib" ]
+  if (enable_export) {
+    lynxtron_lib_extra_deps += [ "//src:export_system_ffmpeg" ]
+  }
   lynxtron_app_extra_configs = []
   lynxtron_app_extra_deps = []
   lynxtron_asar_extra_deps = []
@@ -17,6 +22,10 @@ declare_args() {
   # builds can select another target without adding closed-source dependencies
   # to the public defaults.
   lynxtron_log_sink_registration = "//src:default_log_sink_registration"
+
+  # Select one MP4 writer implementation when building windowless export.
+  lynxtron_export_media_writer = "//src:export_media_writer_stub"
+
   lynxtron_testbench_lynx_root = "//lynx"
   lynxtron_testbench_extra_deps = [
     "//lynx/core/services/replay",

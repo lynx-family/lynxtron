@@ -12,6 +12,7 @@
 
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
+#include "base/functional/bind.h"
 #include "base/logging.h"
 #include "base/path_service.h"
 #include "base/task/single_thread_task_runner.h"
@@ -23,9 +24,7 @@
 #include "shell/api/lynx_view/lynx_view.h"
 #include "shell/api/lynx_view/lynx_view_builder.h"
 #include "shell/api/lynx_view/testbench_replay_controller.h"
-#if ENABLE_HEADLESS
-#include "shell/api/lynx_view/windowless_renderer.h"
-#endif
+#include "shell/api/lynx_view/windowless_manager.h"
 #include "shell/api/lynx_view_state_observer.h"
 #include "shell/api/lynx_window_manager.h"
 #include "shell/app/application.h"
@@ -90,7 +89,9 @@ void AppendLynxPreferencePreload(const gin_helper::Dictionary& lynx_preference,
 
 bool ExtractLoadDataOptions(gin::Arguments* args,
                             gin_helper::Dictionary* data,
-                            gin_helper::Dictionary* global_props) {
+                            gin_helper::Dictionary* global_props,
+                            bool extract_export_options,
+                            gin_helper::Dictionary* export_options) {
   v8::Isolate* isolate = args->isolate();
   *data = gin::Dictionary::CreateEmpty(isolate);
   *global_props = gin::Dictionary::CreateEmpty(isolate);
@@ -123,6 +124,34 @@ bool ExtractLoadDataOptions(gin::Arguments* args,
     args->ThrowTypeError("options.globalProps must be an object");
     return false;
   }
+  if (!extract_export_options) {
+    return true;
+  }
+
+  auto context = isolate->GetCurrentContext();
+  auto options_object = options.GetHandle();
+  auto export_options_key =
+      v8::String::NewFromUtf8Literal(isolate, "exportOptions");
+  v8::Local<v8::Value> export_value = v8::Undefined(isolate);
+  auto has_export_options =
+      options_object->HasOwnProperty(context, export_options_key);
+  if (has_export_options.IsNothing() ||
+      (has_export_options.FromJust() &&
+       !options_object->Get(context, export_options_key)
+            .ToLocal(&export_value))) {
+    return false;
+  }
+
+  if (export_value->IsUndefined()) {
+    return true;
+  }
+  if (!export_value->IsObject() || export_value->IsArray() ||
+      export_value->IsFunction()) {
+    args->ThrowTypeError("options.exportOptions must be an object");
+    return false;
+  }
+  *export_options =
+      gin_helper::Dictionary(isolate, export_value.As<v8::Object>());
   return true;
 }
 
@@ -324,6 +353,11 @@ LynxWindow::LynxWindow(gin::Arguments* args,
 
 LynxWindow::~LynxWindow() {
   LynxWindowManager::GetInstance()->UnregisterLynxWindow(GetWeakPtr());
+  auto manager = std::move(windowless_manager_);
+  if (manager) {
+    manager->OnDestroy();
+  }
+  lynx_view_.reset();
 }
 
 void LynxWindow::ReportJSError(const std::string& error_info) {
@@ -473,7 +507,12 @@ void LynxWindow::OnWindowLeaveFullScreen() {
 
 void LynxWindow::OnWindowClosed() {
   SyncRenderActiveState();
+  auto manager = std::move(windowless_manager_);
+  if (manager) {
+    manager->OnDestroy();
+  }
   lynx_view_.reset();
+  manager.reset();
   BaseWindow::OnWindowClosed();
 }
 
@@ -511,10 +550,23 @@ void LynxWindow::CloseImmediately() {
     lynx_view_->EnterBackground();
     last_render_active_ = false;
   }
+  // Keep the manager alive through view teardown even if OnWindowClosed runs.
+  auto manager = std::move(windowless_manager_);
+  if (manager) {
+    manager->OnDestroy();
+  }
   auto lynx_view = std::move(lynx_view_);
   BaseWindow::CloseImmediately();
 
-  if (lynx_view) {
+  if (manager) {
+    // The second member is destroyed first, keeping the manager alive for
+    // the view's native factories during teardown.
+    base::SingleThreadTaskRunner::GetCurrentDefault()->DeleteSoon(
+        FROM_HERE,
+        std::make_unique<std::pair<std::unique_ptr<WindowlessManager>,
+                                   std::unique_ptr<LynxView>>>(
+            std::move(manager), std::move(lynx_view)));
+  } else if (lynx_view) {
     base::SingleThreadTaskRunner::GetCurrentDefault()->DeleteSoon(
         FROM_HERE, lynx_view.release());
   }
@@ -534,12 +586,16 @@ void LynxWindow::Blur() {
   BaseWindow::Blur();
 }
 
-void LynxWindow::EnsureLynxView(const std::string* testbench_url) {
+bool LynxWindow::EnsureLynxView(const std::string* testbench_url) {
 #if ENABLE_TESTBENCH_REPLAY
   const bool requested_testbench = testbench_url != nullptr;
   if (lynx_view_ && (lynx_view_is_testbench_ || requested_testbench)) {
     if (last_render_active_) {
       lynx_view_->EnterBackground();
+    }
+    auto manager = std::move(windowless_manager_);
+    if (manager) {
+      manager->OnDestroy();
     }
     lynx_view_.reset();
     last_render_active_ = false;
@@ -550,7 +606,7 @@ void LynxWindow::EnsureLynxView(const std::string* testbench_url) {
 #endif
 
   if (lynx_view_) {
-    return;
+    return true;
   }
 
   const auto metrics = GetLynxContentMetrics(window_.get());
@@ -569,7 +625,22 @@ void LynxWindow::EnsureLynxView(const std::string* testbench_url) {
 #endif
   if (window_->IsWindowless()) {
 #if ENABLE_HEADLESS
-    builder.SetWindowlessRenderer(CreateWindowlessRenderer());
+    windowless_manager_ =
+        WindowlessManager::CreateWindowlessManager(windowless_mode_);
+    if (!windowless_manager_) {
+      LOG(ERROR) << "Failed to create the requested windowless manager";
+      return false;
+    }
+    windowless_manager_->SetExportCompletionCallback(
+        base::BindRepeating(&LynxWindow::OnExportComplete, GetWeakPtr()));
+    builder.SetWindowlessRenderer(windowless_manager_->renderer());
+    if (auto monitor = windowless_manager_->vsync_monitor()) {
+      builder.SetCustomVSyncMonitor(std::move(monitor));
+    }
+    if (auto fetcher = windowless_manager_->resource_fetcher()) {
+      builder.SetGenericResourceFetcher(std::move(fetcher));
+    }
+    windowless_manager_->RegisterNativeModules(builder.GetNativeBuilder());
 #endif
   } else {
     builder.SetParent(window_->GetNativeWindowHandle())
@@ -580,6 +651,9 @@ void LynxWindow::EnsureLynxView(const std::string* testbench_url) {
     lynx_view_state_observer_->OnPreLynxViewCreate(&builder);
   }
   lynx_view_ = builder.Build();
+  if (windowless_manager_ && lynx_view_) {
+    windowless_manager_->OnLynxViewCreated(lynx_view_.get());
+  }
 #if ENABLE_TESTBENCH_REPLAY
   lynx_view_is_testbench_ = requested_testbench;
 #endif
@@ -598,6 +672,7 @@ void LynxWindow::EnsureLynxView(const std::string* testbench_url) {
   }
   data_str_.reset();
   global_props_.reset();
+  return true;
 }
 
 void LynxWindow::SetFpsMonitorEnabled(bool enabled,
@@ -674,17 +749,27 @@ bool LynxWindow::LoadFile(const std::string& path, gin::Arguments* args) {
 
   gin_helper::Dictionary data;
   gin_helper::Dictionary global_props;
-  if (!ExtractLoadDataOptions(args, &data, &global_props)) {
+  gin_helper::Dictionary export_options;
+  if (!ExtractLoadDataOptions(args, &data, &global_props,
+                              windowless_mode_ == WindowlessMode::kExport &&
+                                  window_->IsWindowless(),
+                              &export_options)) {
     return false;
   }
 
-  EnsureLynxView();
+  if (!EnsureLynxView()) {
+    return false;
+  }
   auto data_json = ConvertDictionaryToJsonString(data);
   if (!data_json.has_value()) {
     return false;
   }
   auto props_json = ConvertDictionaryToJsonString(global_props);
   if (!props_json.has_value()) {
+    return false;
+  }
+  if (windowless_manager_ &&
+      !windowless_manager_->OnTemplateLoad(export_options)) {
     return false;
   }
 
@@ -707,15 +792,22 @@ bool LynxWindow::LoadUrl(const std::string& url, gin::Arguments* args) {
 
   gin_helper::Dictionary data;
   gin_helper::Dictionary global_props;
-  if (!ExtractLoadDataOptions(args, &data, &global_props)) {
+  gin_helper::Dictionary export_options;
+  if (!ExtractLoadDataOptions(args, &data, &global_props,
+                              windowless_mode_ == WindowlessMode::kExport &&
+                                  window_->IsWindowless(),
+                              &export_options)) {
     return false;
   }
 
 #if ENABLE_TESTBENCH_REPLAY
-  EnsureLynxView(IsTestbenchReplayUrl(url) ? &url : nullptr);
+  const std::string* testbench_url = IsTestbenchReplayUrl(url) ? &url : nullptr;
 #else
-  EnsureLynxView();
+  const std::string* testbench_url = nullptr;
 #endif
+  if (!EnsureLynxView(testbench_url)) {
+    return false;
+  }
 
   auto data_json = ConvertDictionaryToJsonString(data);
   if (!data_json.has_value()) {
@@ -723,6 +815,10 @@ bool LynxWindow::LoadUrl(const std::string& url, gin::Arguments* args) {
   }
   auto props_json = ConvertDictionaryToJsonString(global_props);
   if (!props_json.has_value()) {
+    return false;
+  }
+  if (windowless_manager_ &&
+      !windowless_manager_->OnTemplateLoad(export_options)) {
     return false;
   }
 
@@ -744,11 +840,17 @@ bool LynxWindow::LoadBundle(gin::Arguments* args) {
 
   gin_helper::Dictionary data;
   gin_helper::Dictionary global_props;
-  if (!ExtractLoadDataOptions(args, &data, &global_props)) {
+  gin_helper::Dictionary export_options;
+  if (!ExtractLoadDataOptions(args, &data, &global_props,
+                              windowless_mode_ == WindowlessMode::kExport &&
+                                  window_->IsWindowless(),
+                              &export_options)) {
     return false;
   }
 
-  EnsureLynxView();
+  if (!EnsureLynxView()) {
+    return false;
+  }
 
   auto data_json = ConvertDictionaryToJsonString(data);
   if (!data_json.has_value()) {
@@ -756,6 +858,10 @@ bool LynxWindow::LoadBundle(gin::Arguments* args) {
   }
   auto props_json = ConvertDictionaryToJsonString(global_props);
   if (!props_json.has_value()) {
+    return false;
+  }
+  if (windowless_manager_ &&
+      !windowless_manager_->OnTemplateLoad(export_options)) {
     return false;
   }
 
@@ -957,7 +1063,22 @@ void LynxWindow::OnLoadSuccess() {
  * first screen layout complete
  */
 void LynxWindow::OnFirstScreen() {
+  if (windowless_manager_) {
+    windowless_manager_->OnFirstScreen();
+  }
   Emit("on-first-screen");
+}
+
+void LynxWindow::OnExportComplete(const std::string& output_path,
+                                  const std::string& error) {
+  v8::HandleScope handle_scope(isolate());
+  auto result = gin_helper::Dictionary::CreateEmpty(isolate());
+  result.Set("outputPath", output_path);
+  result.Set("success", error.empty());
+  if (!error.empty()) {
+    result.Set("error", error);
+  }
+  EmitWithoutEvent("export-complete", result.GetHandle());
 }
 
 void LynxWindow::OnDestroy() {}
@@ -968,6 +1089,9 @@ void LynxWindow::OnDestroy() {}
 void LynxWindow::OnRuntimeReady() {}
 
 void LynxWindow::OnReceivedError(int error_code, std::string_view message) {
+  if (windowless_manager_) {
+    windowless_manager_->OnReceivedError(error_code, message);
+  }
   if (lynx_view_state_observer_) {
     lynx_view_state_observer_->OnReceivedError(error_code, message);
   }
@@ -1058,7 +1182,19 @@ gin_helper::WrappableBase* LynxWindow::New(gin_helper::ErrorThrower thrower,
     options = gin::Dictionary::CreateEmpty(args->isolate());
   }
 
-  return new LynxWindow(args, options);
+  std::string mode;
+  if (options.Has("windowless_mode") &&
+      (!options.Get("windowless_mode", &mode) ||
+       (mode != "normal" && mode != "export"))) {
+    thrower.ThrowTypeError("windowless_mode must be 'normal' or 'export'");
+    return nullptr;
+  }
+
+  auto* window = new LynxWindow(args, options);
+  if (mode == "export") {
+    window->windowless_mode_ = WindowlessMode::kExport;
+  }
+  return window;
 }
 
 // static

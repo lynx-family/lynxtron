@@ -13,10 +13,13 @@
 #include "base/memory/weak_ptr.h"
 #include "lynx/platform/embedder/public/capi/lynx_native_view_capi.h"
 
+struct lynx_view_builder_t;
+
 namespace lynx {
 namespace pub {
 class LynxView;
 class LynxGenericResourceFetcher;
+class LynxVSyncMonitor;
 #if ENABLE_HEADLESS
 class LynxWindowlessRenderer;
 #endif
@@ -62,11 +65,15 @@ class LynxViewBuilder {
                                         void* opaque = nullptr);
   LynxViewBuilder& SetWebView2FixedRuntimePath(const char* path);
   LynxViewBuilder& SetTestbenchReplayUrl(const std::string& url);
+  LynxViewBuilder& SetCustomVSyncMonitor(
+      std::shared_ptr<lynx::pub::LynxVSyncMonitor> monitor);
 
   std::unique_ptr<LynxView> Build();
 
   LynxViewBuilder(const LynxViewBuilder&) = delete;
   LynxViewBuilder& operator=(const LynxViewBuilder&) = delete;
+
+  lynx_view_builder_t* GetNativeBuilder() const;
 
  private:
   struct Impl;

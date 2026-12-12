@@ -52,6 +52,8 @@ export interface LynxWindowConstructorOptions {
    * headless mode and windowed mode.
    */
   windowless?: boolean;
+  /** Windowless mode. Defaults to `normal`. */
+  windowless_mode?: 'normal' | 'export';
   /**
    * Whether to render this window's Lynx content on the CPU. Default is `false`.
    * Not supported when `windowless` is `true`.
@@ -292,6 +294,35 @@ export type LynxBridgeMessageListener = (
   params: any
 ) => void;
 
+export type ExportResult =
+  | { success: true; outputPath: string }
+  | { success: false; outputPath: string; error: string };
+
+export type ExportOptions = {
+  output_path: string;
+  with_audio?: boolean;
+  /** Local directory for `media://` resources. */
+  media?: string;
+} & (
+  | { export_mode: 'picture' }
+  | {
+      export_mode: 'video';
+      /** Positive integer frames per second. */
+      fps: number;
+      /** Duration in seconds. */
+      duration: number;
+    }
+);
+
+export interface LynxWindowLoadOptions {
+  data?: Object;
+  globalProps?: Object;
+  /**
+   * Export configuration for the first load of a windowless view in export mode.
+   */
+  exportOptions?: ExportOptions;
+}
+
 export declare class LynxWindow extends BaseWindow {
   /**
    * LynxWindow
@@ -299,6 +330,15 @@ export declare class LynxWindow extends BaseWindow {
   constructor(options?: LynxWindowConstructorOptions);
   on(event: '-lynx-invoke', listener: LynxBridgeInvokeListener): this;
   on(event: '-lynx-message', listener: LynxBridgeMessageListener): this;
+  /**
+   * Emitted once for an accepted explicit export, after it succeeds or fails.
+   */
+  on(event: 'export-complete', listener: (result: ExportResult) => void): this;
+  once: ((event: string | symbol, listener: (...args: any[]) => void) => this) &
+    ((
+      event: 'export-complete',
+      listener: (result: ExportResult) => void
+    ) => this);
   on(
     event: 'app-command',
     listener: (event: Event, command: string) => void
@@ -368,13 +408,7 @@ export declare class LynxWindow extends BaseWindow {
    * completion is reported asynchronously via window events such as
    * `ready-to-show` and `--lynx-error`.
    */
-  loadFile(
-    filePath: string,
-    options?: {
-      data?: Object;
-      globalProps?: Object;
-    }
-  ): boolean;
+  loadFile(filePath: string, options?: LynxWindowLoadOptions): boolean;
   /**
    * Load a Lynx bundle from a URL.
    *
@@ -385,13 +419,7 @@ export declare class LynxWindow extends BaseWindow {
    * completion is reported asynchronously via window events such as
    * `ready-to-show` and `--lynx-error`.
    */
-  loadURL(
-    url: string,
-    options?: {
-      data?: Object;
-      globalProps?: Object;
-    }
-  ): boolean;
+  loadURL(url: string, options?: LynxWindowLoadOptions): boolean;
   /**
    * Load a pre-decoded Lynx template bundle.
    *
@@ -401,10 +429,7 @@ export declare class LynxWindow extends BaseWindow {
    */
   loadBundle(
     templateBundle: LynxTemplateBundle,
-    options?: {
-      data?: Object;
-      globalProps?: Object;
-    }
+    options?: LynxWindowLoadOptions
   ): boolean;
   /**
    * Updates the Lynx view with new template data.

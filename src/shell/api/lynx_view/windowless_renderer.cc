@@ -15,6 +15,7 @@
 #if BUILDFLAG(IS_LINUX)
 #include "lynx/platform/embedder/public/capi/lynx_windowless_renderer_capi.h"
 #endif
+#include "shell/api/lynx_view/default_windowless_manager.h"
 #include "shell/common/global_thread.h"
 
 namespace lynxtron {
@@ -110,5 +111,8 @@ void InitializeWindowlessGlobalUITaskRunner() {
 std::shared_ptr<lynx::pub::LynxWindowlessRenderer> CreateWindowlessRenderer() {
   return std::make_shared<NoopWindowlessRenderer>();
 }
+
+DefaultWindowlessManager::DefaultWindowlessManager()
+    : renderer_(CreateWindowlessRenderer()) {}
 
 }  // namespace lynxtron
