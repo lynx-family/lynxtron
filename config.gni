@@ -11,4 +11,7 @@ declare_args() {
   enable_enlarge_stack = false
 
   is_mas_build = false
+
+  # Build windowless export on Linux with the full Lynx embedder.
+  enable_export = false
 }

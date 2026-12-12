@@ -39,6 +39,7 @@ namespace lynxtron {
 
 struct LynxViewBuilder::Impl {
   lynx::pub::LynxView::Builder builder;
+  bool has_generic_resource_fetcher = false;
 };
 
 LynxViewBuilder::LynxViewBuilder() : impl_(std::make_unique<Impl>()) {}
@@ -92,6 +93,7 @@ LynxViewBuilder& LynxViewBuilder::SetEnableSoftwareRendering(bool enable) {
 LynxViewBuilder& LynxViewBuilder::SetGenericResourceFetcher(
     std::shared_ptr<lynx::pub::LynxGenericResourceFetcher> fetcher) {
   impl_->builder.SetGenericResourceFetcher(fetcher);
+  impl_->has_generic_resource_fetcher = true;
   return *this;
 }
 
@@ -150,6 +152,16 @@ LynxViewBuilder& LynxViewBuilder::SetTestbenchReplayUrl(
   return *this;
 }
 
+LynxViewBuilder& LynxViewBuilder::SetCustomVSyncMonitor(
+    std::shared_ptr<lynx::pub::LynxVSyncMonitor> monitor) {
+  impl_->builder.SetCustomVSyncMonitor(std::move(monitor));
+  return *this;
+}
+
+lynx_view_builder_t* LynxViewBuilder::GetNativeBuilder() const {
+  return impl_->builder.Impl();
+}
+
 std::unique_ptr<LynxView> LynxViewBuilder::Build() {
   base::FilePath icu_data_path;
 #if BUILDFLAG(IS_MAC)
@@ -173,8 +185,10 @@ std::unique_ptr<LynxView> LynxViewBuilder::Build() {
                                   http_service->Impl());
   }
 #endif
-  SetGenericResourceFetcher(
-      LynxGenericResourceFetcherFactory::Create(lynx_window_));
+  if (!impl_->has_generic_resource_fetcher) {
+    SetGenericResourceFetcher(
+        LynxGenericResourceFetcherFactory::Create(lynx_window_));
+  }
 
   if (!node_integration_preload_.empty()) {
     RegisterLynxNodeModuleToLynxView(impl_->builder.Impl(),

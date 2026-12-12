@@ -87,6 +87,10 @@ JavascriptEnvironment::~JavascriptEnvironment() {
   DCHECK_NE(platform_, nullptr);
   {
     v8::HandleScope scope(isolate_);
+#if ENABLE_TRACE_PERFETTO
+    lynxtron::trace::RuntimeProfileHelper::GetInstance()
+        .RemoveV8RuntimeProfiler();
+#endif  // ENABLE_TRACE_PERFETTO
     isolate_->GetCurrentContext()->Exit();
   }
   isolate_->Exit();
@@ -99,11 +103,6 @@ JavascriptEnvironment::~JavascriptEnvironment() {
   isolate_holder_.reset();
 
   platform_->UnregisterIsolate(isolate_);
-
-#if ENABLE_TRACE_PERFETTO
-  lynxtron::trace::RuntimeProfileHelper::GetInstance()
-      .RemoveV8RuntimeProfiler();
-#endif  // ENABLE_TRACE_PERFETTO
 
   // Intentionally leak the shared platform until process exit. Lynx JS teardown
   // can outlive this environment.

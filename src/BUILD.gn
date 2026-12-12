@@ -452,6 +452,56 @@ source_set("default_log_sink_registration") {
   public_deps = [ ":default_log_sink" ]
 }
 
+if (enable_export) {
+  assert(is_linux && is_headless && !enable_embedder_lite,
+         "enable_export requires Linux headless with the full Lynx embedder.")
+  assert(enable_frame_tick_fence,
+         "enable_export requires enable_frame_tick_fence.")
+
+  source_set("export_media_writer_headers") {
+    sources = [
+      "shell/api/lynx_view/export/export_audio_input.h",
+      "shell/api/lynx_view/export/export_audio_mixer.h",
+      "shell/api/lynx_view/export/export_media_writer.h",
+      "shell/api/lynx_view/export/export_readback_buffer_pool.h",
+    ]
+    public_deps = [ "//base" ]
+  }
+
+  source_set("export_media_writer_stub") {
+    sources = [ "shell/api/lynx_view/export/export_media_writer_stub.cc" ]
+    include_dirs = [ "." ]
+    public_deps = [ ":export_media_writer_headers" ]
+  }
+
+  # Internal builds override the dependency and supply their own FFmpeg config.
+  if (filter_include(lynxtron_lib_extra_deps,
+                     [ "//src:export_system_ffmpeg" ]) != []) {
+    import("//build/config/linux/pkg_config.gni")
+
+    pkg_config("export_system_ffmpeg_config") {
+      packages = [
+        "libavcodec",
+        "libavformat",
+        "libavutil",
+        "libswresample",
+        "libswscale",
+      ]
+    }
+
+    group("export_system_ffmpeg") {
+      public_configs = [ ":export_system_ffmpeg_config" ]
+    }
+  }
+
+  action("export_script") {
+    script = "shell/api/lynx_view/export/scripts/generate_export_script.py"
+    sources = [ "shell/api/lynx_view/export/scripts/export.js" ]
+    outputs = [ "$target_gen_dir/export_script.h" ]
+    args = rebase_path(sources + outputs, root_build_dir)
+  }
+}
+
 source_set("lynxtron_lib") {
   public_configs = [
     ":lynxtron_lib_config",
@@ -670,11 +720,50 @@ source_set("lynxtron_lib") {
 
   if (is_headless) {
     sources += [
+      "shell/api/lynx_view/default_windowless_manager.h",
+      "shell/api/lynx_view/windowless_manager.cc",
+      "shell/api/lynx_view/windowless_manager.h",
       "shell/api/lynx_view/windowless_renderer.cc",
       "shell/api/lynx_view/windowless_renderer.h",
       "shell/app/native_window_windowless.cc",
       "shell/app/native_window_windowless.h",
     ]
+    if (enable_export) {
+      libs = [
+        "EGL",
+        "GLESv2",
+        "dl",
+      ]
+      deps += [
+        ":export_script",
+        "//src/shell/lynx/resource_fetcher:file_resource_loader",
+        lynxtron_export_media_writer,
+      ]
+      sources += [
+        "shell/api/lynx_view/export/export_audio_decoder.cc",
+        "shell/api/lynx_view/export/export_audio_decoder.h",
+        "shell/api/lynx_view/export/export_audio_mixer.cc",
+        "shell/api/lynx_view/export/export_manager.cc",
+        "shell/api/lynx_view/export/export_manager.h",
+        "shell/api/lynx_view/export/export_module.cc",
+        "shell/api/lynx_view/export/export_module.h",
+        "shell/api/lynx_view/export/export_pipeline.cc",
+        "shell/api/lynx_view/export/export_pipeline.h",
+        "shell/api/lynx_view/export/export_readback_buffer_pool.cc",
+        "shell/api/lynx_view/export/export_resource_fetcher.cc",
+        "shell/api/lynx_view/export/export_resource_fetcher.h",
+        "shell/api/lynx_view/export/export_video_frame_fence.cc",
+        "shell/api/lynx_view/export/export_video_frame_fence.h",
+        "shell/api/lynx_view/export/export_video_view.cc",
+        "shell/api/lynx_view/export/export_video_view.h",
+        "shell/api/lynx_view/export/export_vsync_monitor.cc",
+        "shell/api/lynx_view/export/export_vsync_monitor.h",
+        "shell/api/lynx_view/export/export_windowless_renderer.cc",
+        "shell/api/lynx_view/export/export_windowless_renderer.h",
+      ]
+    } else {
+      sources += [ "shell/api/lynx_view/export/export_manager_fallback.cc" ]
+    }
   }
 
   if (is_posix) {

@@ -16,6 +16,7 @@
 #include "shell/api/lynx_view/lynx_view.h"
 #include "shell/api/lynx_view/lynx_view_builder.h"
 #include "shell/api/lynx_view/lynx_view_client.h"
+#include "shell/api/lynx_view/windowless_manager.h"
 #include "shell/common/gin_helper/dictionary.h"
 #include "shell/common/gin_helper/error_thrower.h"
 
@@ -111,7 +112,9 @@ class LynxWindow : public BaseWindow, public lynxtron::LynxViewClient {
  private:
   bool ComputeRenderActive() const;
   void SyncRenderActiveState();
-  void EnsureLynxView(const std::string* testbench_url = nullptr);
+  bool EnsureLynxView(const std::string* testbench_url = nullptr);
+  void OnExportComplete(const std::string& output_path,
+                        const std::string& error);
   void OnPageStart(std::string_view url) override;
   void OnLoadSuccess() override;
   void OnFirstScreen() override;
@@ -159,10 +162,12 @@ class LynxWindow : public BaseWindow, public lynxtron::LynxViewClient {
   std::shared_ptr<HybridMonitorModule> hybrid_monitor_;
 #endif
 
+  WindowlessMode windowless_mode_ = WindowlessMode::kNormal;
   bool software_render_ = false;
   std::vector<std::string> node_integration_preload_ = {};
   std::optional<LynxGroupPreference> lynx_group_;
   std::unique_ptr<LynxView> lynx_view_;
+  std::unique_ptr<WindowlessManager> windowless_manager_;
   static bool lynx_global_init_;
   bool enable_fps_monitor_ = false;
   int sample_interval_millis_ = 1000;
