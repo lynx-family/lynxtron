@@ -2,7 +2,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
-const { spawnSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const pacote = require('pacote');
 
 async function publish(directory, tag, { manifest = pacote.manifest, extract = pacote.extract, run = spawnSync } = {}) {
@@ -53,7 +53,48 @@ async function waitForRegistry(operation, spec, {
     }
   }
 }
-module.exports = { publish, waitForRegistry };
+async function publishPackages(tag, directories, { run = execFileSync, packument = pacote.packument } = {}) {
+  const registry = 'https://registry.npmjs.org/';
+  for (const directory of directories) {
+    const cwd = path.resolve(__dirname, '..', directory);
+    const { name, version } = JSON.parse(await fs.readFile(path.join(cwd, 'package.json'), 'utf8'));
+    const spec = `${name}@${version}`;
+    const metadata = () => packument(name, { registry, preferOnline: true });
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'lynxtron-pack-'));
+    try {
+      run('npm', ['pack', '--pack-destination', tmp], { cwd, stdio: 'inherit' });
+      const [filename] = await fs.readdir(tmp);
+      const tarball = path.join(tmp, filename);
+      const integrity = `sha512-${crypto.createHash('sha512').update(await fs.readFile(tarball)).digest('base64')}`;
+      let remote;
+      try { remote = await metadata(); }
+      catch (error) { if (error.code !== 'E404') throw error; }
+      if (!remote?.versions[version]) {
+        let publishError;
+        try {
+          run('npm', ['publish', tarball, '--registry', registry, '--access', 'public', '--provenance', '--tag', tag], { cwd, stdio: ['ignore', 'inherit', 'pipe'] });
+        } catch (error) {
+          const diagnostic = String(error.stderr || '');
+          if (!/EPUBLISHCONFLICT|cannot publish over (?:the )?previously published|ECONNRESET|ETIMEDOUT|EAI_AGAIN|E50[0234]\b/i.test(diagnostic)) throw error;
+          console.error(diagnostic);
+          publishError = error;
+        }
+        remote = await waitForRegistry(async () => {
+          const data = await metadata();
+          if (!data.versions[version]) throw Object.assign(new Error(`${spec} not visible yet`), { code: 'ETARGET' });
+          return data;
+        }, spec, publishError ? { attempts: 5 } : {}).catch(error => { throw publishError || error; });
+      }
+      if (remote.versions[version].dist.integrity !== integrity) throw new Error(`Tarball mismatch: ${spec}`);
+      if (remote['dist-tags'][tag] !== version) throw new Error(`${name}: ${tag} does not point to ${version}`);
+      console.log(`Verified ${spec} (${tag})`);
+    } finally { await fs.rm(tmp, { recursive: true, force: true }); }
+  }
+}
+
+module.exports = { publish, publishPackages, waitForRegistry };
 if (require.main === module) {
-  publish(...process.argv.slice(2)).catch(error => { console.error(error.message); process.exitCode = 1; });
+  const [first, ...rest] = process.argv.slice(2);
+  (first === '--packages' ? publishPackages(rest[0], rest.slice(1)) : publish(first, ...rest))
+    .catch(error => { console.error(error.message); process.exitCode = 1; });
 }

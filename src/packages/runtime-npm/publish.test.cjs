@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
-const { publish } = require('./publish.cjs');
+const { publish, publishPackages } = require('./publish.cjs');
 
 for (const code of ['E404', 'ETARGET', 'E401']) {
   test(`registry ${code} ${code === 'E401' ? 'aborts without publishing' : 'publishes the missing version'}`, async () => {
@@ -51,3 +51,45 @@ test('registry visibility retries are bounded and do not hide authentication fai
   }, 'test@1.0.0', options), /unauthorized/);
   assert.equal(requests, 1);
 });
+
+for (const scenario of ['conflict', 'network', 'permission', 'mismatch', 'wrong tag']) {
+  test(`ordinary packages: ${scenario} during publish`, async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ordinary-publish-'));
+    const dirs = ['first', 'second'].map(name => path.join(root, name));
+    const attempts = [];
+    const reads = [];
+    const integrity = 'sha512-' + crypto.createHash('sha512').update('archive').digest('base64');
+    try {
+      for (const cwd of dirs) {
+        await fs.mkdir(cwd);
+        await fs.writeFile(path.join(cwd, 'package.json'), JSON.stringify({name:path.basename(cwd), version:'1.0.0'}));
+      }
+      const operation = publishPackages('latest', dirs, {
+        run: (_cmd, args, { cwd }) => {
+          if (args[0] === 'pack') return require('node:fs').writeFileSync(path.join(args[2], 'test.tgz'), 'archive');
+          assert.equal(args[0], 'publish');
+          attempts.push(path.basename(cwd));
+          if (cwd !== dirs[0]) return;
+          const stderr = scenario === 'permission' ? 'E403 Forbidden' : scenario === 'network'
+            ? 'ECONNRESET' : 'You cannot publish over the previously published versions: 1.0.0.';
+          throw Object.assign(new Error(stderr), { stderr });
+        },
+        packument: async name => {
+          reads.push(name);
+          if (!attempts.includes(name)) return {versions:{}};
+          return { versions:{'1.0.0':{dist:{integrity:scenario === 'mismatch' ? 'other' : integrity}}},
+            'dist-tags':{latest:scenario === 'wrong tag' ? '0.9.0' : '1.0.0'} };
+        },
+      });
+      if (scenario === 'conflict' || scenario === 'network') {
+        await operation;
+        assert.deepEqual(attempts, ['first', 'second']);
+      } else {
+        const expected = {permission:/E403/, mismatch:/Tarball mismatch/, 'wrong tag':/does not point/};
+        await assert.rejects(operation, expected[scenario]);
+        assert.deepEqual(attempts, ['first']);
+        assert.equal(reads.length, scenario === 'permission' ? 1 : 2);
+      }
+    } finally { await fs.rm(root, {recursive:true, force:true}); }
+  });
+}

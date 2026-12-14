@@ -787,19 +787,15 @@ jobs:
         run: |
           node ../runtime-npm/publish.cjs "$RUNNER_TEMP/lynxtron-runtime-npm" '${{ steps.prepare.outputs.npm_tag }}'
       - name: Publish
-        run: |-
+        run: |
           NPM_TAG=${{ steps.prepare.outputs.npm_tag }}
-          cd $GITHUB_WORKSPACE/lynxtron/src/packages/lynxtron
-          npm publish --access public --provenance --tag "$NPM_TAG"
-          cd $GITHUB_WORKSPACE/lynxtron/src/packages/lynxtron-dev-plugins
-          npm publish --access public --provenance --tag "$NPM_TAG"
-          cd $GITHUB_WORKSPACE/lynxtron/src/packages/create-lynxtron
-          npm publish --access public --provenance --tag "$NPM_TAG"
-          cd $GITHUB_WORKSPACE/lynxtron/src/packages/lynxtron-builder
-          npm publish --access public --provenance --tag "$NPM_TAG"
-          cd $GITHUB_WORKSPACE/lynxtron/src/packages/lynxtron-rebuild
-          npm publish --access public --provenance --tag "$NPM_TAG"
-          cd $GITHUB_WORKSPACE/lynxtron/src/packages/lynx-library-headers
-          npm publish --access public --provenance --tag "$NPM_TAG"
-          cd $GITHUB_WORKSPACE/lynxtron/src/packages/cef-webview
-          npm publish --access public --provenance --tag "$NPM_TAG"
+          packages=(
+            lynxtron
+            lynxtron-dev-plugins
+            create-lynxtron
+            lynxtron-builder
+            lynxtron-rebuild
+            lynx-library-headers
+            cef-webview
+          )
+          node ../runtime-npm/publish.cjs --packages "$NPM_TAG" "${packages[@]}"

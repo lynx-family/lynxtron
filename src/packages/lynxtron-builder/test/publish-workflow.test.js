@@ -330,7 +330,10 @@ test('Windows builds use and validate the pinned resource compiler', () => {
 test('npm packages are published once without a legacy dev release channel', () => {
   const publishJob = jobs['publish-npm'];
   const publishScript = publishJob.steps.find((step) => step.name === 'Publish').run;
-  assert.equal((publishScript.match(/npm publish/g) || []).length, 7);
+  const packages = publishScript.match(/packages=\(([^)]+)\)/)[1].trim().split(/\s+/);
+  assert.deepEqual(packages, ['lynxtron', 'lynxtron-dev-plugins', 'create-lynxtron',
+    'lynxtron-builder', 'lynxtron-rebuild', 'lynx-library-headers', 'cef-webview']);
+  assert.match(publishScript, /--packages "\$NPM_TAG" "\$\{packages\[@\]\}"/);
   assert.doesNotMatch(workflowSource, /npm dist-tag add|legacy dev tag/);
   assert.doesNotMatch(workflowSource, /dev_version|dev_tag|v\$\{VERSION\}-dev/);
 });
