@@ -12,6 +12,7 @@
 
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
+#include "base/functional/callback.h"
 #include "base/logging.h"
 #include "base/path_service.h"
 #include "base/task/single_thread_task_runner.h"
@@ -309,6 +310,12 @@ LynxWindow::LynxWindow(gin::Arguments* args,
 }
 
 LynxWindow::~LynxWindow() {
+  for (auto& callback : pending_snapshot_callbacks_) {
+    if (callback) {
+      std::move(callback).Run(std::nullopt);
+    }
+  }
+  pending_snapshot_callbacks_.clear();
   LynxWindowManager::GetInstance()->UnregisterLynxWindow(GetWeakPtr());
 }
 
@@ -328,6 +335,19 @@ void LynxWindow::CustomReport(const std::string& custom_data) {
   if (lynx_view_state_observer_) {
     lynx_view_state_observer_->CustomReport(custom_data);
   }
+}
+
+void LynxWindow::TakeSnapshotForTesting(
+    base::OnceCallback<void(std::optional<std::string>)> callback) {
+  if (!lynx_view_ || !window_ || window_->IsClosed()) {
+    std::move(callback).Run(std::nullopt);
+    return;
+  }
+  if (!has_rasterized_frame_) {
+    pending_snapshot_callbacks_.push_back(std::move(callback));
+    return;
+  }
+  lynx_view_->TakeSnapshotForTesting(std::move(callback));
 }
 
 bool LynxWindow::ComputeRenderActive() const {
@@ -459,6 +479,14 @@ void LynxWindow::OnWindowLeaveFullScreen() {
 
 void LynxWindow::OnWindowClosed() {
   SyncRenderActiveState();
+  has_rasterized_frame_ = false;
+  auto callbacks = std::move(pending_snapshot_callbacks_);
+  pending_snapshot_callbacks_.clear();
+  for (auto& callback : callbacks) {
+    if (callback) {
+      std::move(callback).Run(std::nullopt);
+    }
+  }
   lynx_view_.reset();
   BaseWindow::OnWindowClosed();
 }
@@ -552,9 +580,13 @@ void LynxWindow::EnsureLynxView(const std::string* testbench_url) {
     builder.SetTestbenchReplayUrl(*testbench_url);
   }
 #endif
+#if ENABLE_HEADLESS
+  std::shared_ptr<lynx::pub::LynxWindowlessRenderer> renderer;
+#endif
   if (window_->IsWindowless()) {
 #if ENABLE_HEADLESS
-    builder.SetWindowlessRenderer(CreateWindowlessRenderer());
+    renderer = CreateWindowlessRenderer();
+    builder.SetWindowlessRenderer(renderer);
 #endif
   } else {
     builder.SetParent(window_->GetNativeWindowHandle())
@@ -565,6 +597,12 @@ void LynxWindow::EnsureLynxView(const std::string* testbench_url) {
     lynx_view_state_observer_->OnPreLynxViewCreate(&builder);
   }
   lynx_view_ = builder.Build();
+#if ENABLE_HEADLESS
+  if (renderer) {
+    static_cast<NativeWindowWindowless*>(window_.get())
+        ->AttachRenderer(renderer);
+  }
+#endif
 #if ENABLE_TESTBENCH_REPLAY
   lynx_view_is_testbench_ = requested_testbench;
 #endif
@@ -674,6 +712,7 @@ bool LynxWindow::LoadFile(const std::string& path, gin::Arguments* args) {
   }
 
   SetTemplateResourceBaseFromFile(local_path);
+  has_rasterized_frame_ = false;
   lynx_view_->LoadFile(local_path.AsUTF8Unsafe(), data_json.value(),
                        global_props.IsEmptyObject() ? "" : props_json.value());
   return true;
@@ -712,6 +751,7 @@ bool LynxWindow::LoadUrl(const std::string& url, gin::Arguments* args) {
   }
 
   SetTemplateResourceBaseFromUrl(url);
+  has_rasterized_frame_ = false;
   lynx_view_->LoadURL(url, data_json.value(),
                       global_props.IsEmpty() ? "" : props_json.value());
   return true;
@@ -746,6 +786,7 @@ bool LynxWindow::LoadBundle(gin::Arguments* args) {
 
   current_resource_base_url_.reset();
   current_resource_base_is_file_ = false;
+  has_rasterized_frame_ = false;
   lynx_view_->LoadBundle(wrapper->GetImpl(), data_json.value(),
                          global_props.IsEmpty() ? "" : props_json.value());
   return true;
@@ -809,6 +850,7 @@ bool LynxWindow::ReloadTemplate(const gin_helper::Dictionary& data,
   }
 
   lynx_view_->ReloadTemplate(data_string.value(), global_props_string.value());
+  has_rasterized_frame_ = false;
   return true;
 }
 
@@ -979,6 +1021,21 @@ void LynxWindow::OnEnterBackground() {
 
 void LynxWindow::OnFrameTiming(int64_t frame_start_time_in_ns,
                                int64_t frame_finish_time_in_ns) {
+  has_rasterized_frame_ = true;
+  if (!pending_snapshot_callbacks_.empty()) {
+    auto callbacks = std::move(pending_snapshot_callbacks_);
+    pending_snapshot_callbacks_.clear();
+    for (auto& callback : callbacks) {
+      if (!callback) {
+        continue;
+      }
+      if (lynx_view_) {
+        lynx_view_->TakeSnapshotForTesting(std::move(callback));
+      } else {
+        std::move(callback).Run(std::nullopt);
+      }
+    }
+  }
   if (!enable_fps_monitor_) {
     return;
   }

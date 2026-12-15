@@ -84,6 +84,8 @@ LynxViewBuilder& LynxViewBuilder::SetGenericResourceFetcher(
 #if ENABLE_HEADLESS
 LynxViewBuilder& LynxViewBuilder::SetWindowlessRenderer(
     std::shared_ptr<lynx::pub::LynxWindowlessRenderer> renderer) {
+  // The host paints the canvas; only an explicit page style should cover it.
+  impl_->builder.SetDefaultBackgroundColor(0x00000000u);
   impl_->builder.SetWindowlessRenderer(std::move(renderer));
   return *this;
 }

@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "api/lynx_view/lynx_view_client.h"
+#include "base/functional/callback.h"
 #include "base/memory/weak_ptr.h"
 #include "gfx/geometry/rect.h"
 #include "lynx/platform/embedder/public/capi/lynx_env_capi.h"
@@ -108,6 +109,11 @@ void LynxView::EnterForeground() {
 
 void LynxView::EnterBackground() {
   impl_->EnterBackground();
+}
+
+void LynxView::TakeSnapshotForTesting(
+    base::OnceCallback<void(std::optional<std::string>)> callback) {
+  impl_->TakeSnapshotForTesting(std::move(callback));
 }
 
 }  // namespace lynxtron

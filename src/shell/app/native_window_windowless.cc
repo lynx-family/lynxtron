@@ -4,6 +4,7 @@
 
 #include "shell/app/native_window_windowless.h"
 
+#include "lynx/platform/embedder/public/lynx_windowless_renderer.h"
 #include "shell/common/gin_helper/dictionary.h"
 #include "shell/common/options_switches.h"
 
@@ -15,9 +16,25 @@ NativeWindowWindowless::NativeWindowWindowless(
     : NativeWindow(options, parent), bounds_(0, 0, width(), height()) {
   device_pixel_ratio_ =
       options.ValueOrDefault(options::kDeviceScaleFactor, 2.0);
+  if (transparent()) {
+    SetBackgroundColor(0x00000000u);
+  }
 }
 
 NativeWindowWindowless::~NativeWindowWindowless() = default;
+
+void NativeWindowWindowless::AttachRenderer(
+    const std::shared_ptr<lynx::pub::LynxWindowlessRenderer>& renderer) {
+  renderer_ = renderer;
+  SetBackgroundColor(GetBackgroundColor());
+}
+
+void NativeWindowWindowless::SetBackgroundColor(SkColor color) {
+  NativeWindow::SetBackgroundColor(color);
+  if (auto renderer = renderer_.lock()) {
+    lynx_windowless_renderer_set_background_color(renderer->Impl(), color);
+  }
+}
 
 void NativeWindowWindowless::Close() {
   CloseImmediately();

@@ -5,9 +5,11 @@
 #define LYNXTRON_SHELL_API_LYNX_VIEW_LYNX_VIEW_H_
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "base/functional/callback_forward.h"
 #include "base/memory/weak_ptr.h"
 #include "shell/api/lynx_view/lynx_view_client.h"
 #include "shell/ui/gfx/geometry/rect.h"
@@ -50,6 +52,8 @@ class LynxView {
   void* GetNativeWindow();
   void EnterForeground();
   void EnterBackground();
+  void TakeSnapshotForTesting(
+      base::OnceCallback<void(std::optional<std::string>)> callback);
 
  private:
   friend class LynxViewBuilder;
