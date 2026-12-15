@@ -1,5 +1,12 @@
 # @lynx-js/lynx-library-headers
 
+## 0.0.34
+
+### Patch Changes
+
+- Updated dependencies [5d69b72]
+  - @lynx-js/lynxtron@0.0.34
+
 ## 0.0.33
 
 ### Patch Changes
