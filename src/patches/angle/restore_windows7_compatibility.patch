@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynxtron Authors <scripts@lynxtron>
+Date: Mon, 09 Nov 2026 04:15:48 +0000
+Subject: [PATCH] [Windows] Use the system D3D compiler
+
+Avoid shadowing the system DLL with a newer SDK redistributable.
+
+diff --git a/BUILD.gn b/BUILD.gn
+index e3d0b192cabe50089f0a85581852a0a24b6c15b5..8780aac750d73fb8cccc3987a70bc8d0c9f3dc6b 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -300,27 +300,8 @@ config("build_id_config") {
+   ldflags = [ "-Wl,--build-id" ]
+ }
+ 
+-_use_copy_compiler_dll = angle_has_build && is_win && target_cpu != "arm64"
+-
+-# Windows ARM64 is available since 10.0.16299 so no need to copy
+-# d3dcompiler_47.dll because this file is available as inbox.
+-if (_use_copy_compiler_dll) {
+-  # We also ship an older DLL for compatiblity with Windows 7 machines without
+-  # the UCRT. This DLL isn't available in the standard SDK distribution.
+-  _old_compiler = "$windows_sdk_path/Redist/D3D/$target_cpu/d3dcompiler_old.dll"
+-  _has_old_compiler =
+-      exec_script("scripts/file_exists.py", [ _old_compiler ], "value")
+-
+-  copy("copy_compiler_dll") {
+-    sources = [ "$windows_sdk_path/Redist/D3D/$target_cpu/d3dcompiler_47.dll" ]
+-
+-    if (_has_old_compiler) {
+-      sources += [ _old_compiler ]
+-    }
+-
+-    outputs = [ "$root_out_dir/{{source_file_part}}" ]
+-  }
+-}
++# Use the system D3D compiler. A newer SDK DLL beside the executable can
++# shadow the system copy installed by KB4019990 on Windows 7.
+ 
+ # Holds the shared includes so we only need to list them once.
+ config("includes_config") {
+@@ -1052,12 +1033,6 @@ angle_source_set("libANGLE_base") {
+     ":libANGLE_config",
+     ":angle_backend_config",
+   ]
+-
+-  # Windows ARM64 is available since 10.0.16299 so no need to copy
+-  # d3dcompiler_47.dll because this file is available as inbox.
+-  if (_use_copy_compiler_dll) {
+-    data_deps = [ ":copy_compiler_dll" ]
+-  }
+ }
+ 
+ config("angle_frame_capture_disabled") {
