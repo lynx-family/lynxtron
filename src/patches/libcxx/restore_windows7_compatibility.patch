@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynxtron Authors <scripts@lynxtron>
+Date: Mon, 09 Nov 2026 04:15:49 +0000
+Subject: [PATCH] [Windows] Resolve the precise clock on desktop x86 and x64
+
+Use the existing runtime lookup without lowering the SDK declaration level.
+
+diff --git a/src/chrono.cpp b/src/chrono.cpp
+index 20387ea76124bb3b646d5374302f83c5d0a8db35..2d48e32b27401cb29179fd05238489eefd629e9b 100644
+--- a/src/chrono.cpp
++++ b/src/chrono.cpp
+@@ -73,7 +73,9 @@ namespace chrono {
+ 
+ #if defined(_LIBCPP_WIN32API)
+ 
+-#  if _WIN32_WINNT < _WIN32_WINNT_WIN8
++// Desktop x86 and x64 binaries also run on Windows 7 with modern SDK declarations.
++#  if _WIN32_WINNT < _WIN32_WINNT_WIN8 || \
++      (WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP) && (defined(_M_IX86) || defined(_M_X64)))
+ 
+ namespace {
+ 
+@@ -106,7 +108,9 @@ static system_clock::time_point __libcpp_system_clock_now() {
+   static constexpr const seconds nt_to_unix_epoch{11644473600};
+ 
+   FILETIME ft;
+-#  if (_WIN32_WINNT >= _WIN32_WINNT_WIN8 && WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)) ||                      \
++#  if WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP) && (defined(_M_IX86) || defined(_M_X64))
++  GetSystemTimeAsFileTimeFunc.fp(&ft);
++#  elif (_WIN32_WINNT >= _WIN32_WINNT_WIN8 && WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)) ||                      \
+       (_WIN32_WINNT >= _WIN32_WINNT_WIN10)
+   GetSystemTimePreciseAsFileTime(&ft);
+ #  elif !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)

@@ -314,7 +314,6 @@ component("gfx") {
       "setupapi.lib",
       "dwmapi.lib",
       "dwrite.lib",
-      "onecore.lib",
     ]
 
     all_dependent_configs = [ ":gfx_win_linker_flags" ]
