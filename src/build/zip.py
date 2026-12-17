@@ -3,116 +3,149 @@
 # Licensed under the Apache License Version 2.0 that can be found in the
 # LICENSE file in the root directory of this source tree.
 
+"""Package GN runtime_deps into a distribution ZIP archive."""
+
+import argparse
 import os
+import pathlib
 import subprocess
 import sys
+import tempfile
 import zipfile
 
-EXTENSIONS_TO_SKIP = [
-  '.pdb',
-  '.mojom.js',
-  '.mojom-lite.js',
-  '.info',
-  '.m.js',
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../../build'))
+import action_helpers
 
-  # These are only needed for Chromium tests we don't run. Listed in
-  # 'extensions' because the mksnapshot zip has these under a subdirectory, and
-  # the PATHS_TO_SKIP is checked with |startswith|.
-  'dbgcore.dll',
-  'dbghelp.dll',
-]
+# Debugger support and symbols are distributed separately from the runtime.
+EXTENSIONS_TO_SKIP = ('.pdb', '.debug', '.dsym')
+FILE_NAMES_TO_SKIP = {'dbgcore.dll', 'dbghelp.dll', 'msdia140.dll'}
+# ANGLE test data and generated metadata are not runtime resources.
+PATHS_TO_SKIP = {'angledata', 'debug', 'gen/angle/angle_commit.h'}
+ANGLE_TEST_PREFIXES = ('libvkicd_mock_', 'vkicd_mock_')
+MACOS_ZIP_EXCLUDES = (
+    '*.pdb',
+    '*.debug',
+    '*.dSYM',
+    '*.dSYM/*',
+    '*.dsym',
+    '*.dsym/*',
+    'angledata',
+    'angledata/*',
+    'debug',
+    'debug/*',
+    'gen/angle/angle_commit.h',
+    'libVkICD_mock_*',
+    '*/libVkICD_mock_*',
+    'VkICD_mock_*',
+    '*/VkICD_mock_*',
+)
 
-PATHS_TO_SKIP = [
-  # Skip because it is an output of //ui/gl that we don't need.
-  'angledata',
-  # Skip because these are outputs that we don't need.
-  './libVkICD_mock_',
-  # Skip because these are outputs that we don't need.
-  './VkICD_mock_',
-  # Skip because its an output of create_bundle from
-  # //build/config/mac/rules.gni that we don't need
-  'Electron.dSYM',
-  # Refs https://chromium-review.googlesource.com/c/angle/angle/+/2425197.
-  # Remove this when Angle themselves remove the file:
-  # https://issuetracker.google.com/issues/168736059
-  'gen/angle/angle_commit.h',
-  # //chrome/browser:resources depends on this via
-  # //chrome/browser/resources/ssl/ssl_error_assistant, but we don't need to
-  # ship it.
-  'pyproto',
-  # Skip because these are outputs that we don't need.
-  'resources/inspector',
-  'gen/third_party/devtools-frontend/src',
-  'gen/ui/webui',
-  # Skip because these get zipped separately in script/zip-symbols.py
-  'debug',
-]
 
-def skip_path(dep, dist_zip, target_cpu):
-  # Skip specific paths and extensions as well as the following special case:
-  # snapshot_blob.bin is a dependency of mksnapshot.zip because
-  # v8_context_generator needs it, but this file does not get generated for arm
-  # and arm 64 binaries of mksnapshot since they are built on x64 hardware.
-  # Consumers of arm and arm64 mksnapshot can generate snapshot_blob.bin
-  # themselves by running mksnapshot.
-  should_skip = (
-    any(dep.startswith(path) for path in PATHS_TO_SKIP) or
-    any(dep.endswith(ext) for ext in EXTENSIONS_TO_SKIP) or
-    (
-      "arm" in target_cpu
-      and dist_zip == "mksnapshot.zip"
-      and dep == "snapshot_blob.bin"
-    )
+def skip_path(path):
+  """Return whether a runtime dependency path should be excluded."""
+  relative = os.path.normpath(path).replace('\\', '/').lower()
+  name = relative.rsplit('/', 1)[-1]
+  return (
+      name.endswith(EXTENSIONS_TO_SKIP) or
+      name in FILE_NAMES_TO_SKIP or
+      name.startswith(ANGLE_TEST_PREFIXES) or
+      any(relative == prefix or relative.startswith(prefix + '/')
+          for prefix in PATHS_TO_SKIP)
   )
-  if should_skip and os.environ.get('ELECTRON_DEBUG_ZIP_SKIP') == '1':
-    print("Skipping {}".format(dep))
-  return should_skip
 
-def execute(argv):
+
+def runtime_paths(manifest):
+  """Yield normalized, existing runtime paths listed in a GN manifest."""
+  with open(manifest, encoding='utf-8') as deps:
+    for line in deps:
+      path = line.strip()
+      if path and not skip_path(path):
+        normalized = os.path.normpath(path)
+        if not os.path.exists(normalized):
+          raise FileNotFoundError(
+              f'Missing runtime dependency: {normalized}')
+        yield normalized
+
+
+def collect_files(paths):
+  """Expand runtime paths into a set of files to include in the archive."""
+  entries = set()
+  for path in paths:
+    if not os.path.isdir(path):
+      entries.add(path)
+      continue
+    for root, subdirs, files in os.walk(path):
+      subdirs[:] = [name for name in subdirs
+                    if not skip_path(os.path.join(root, name))]
+      entries.update(os.path.join(root, name) for name in files
+                     if not skip_path(os.path.join(root, name)))
+  return entries
+
+
+def write_archive(output, entries, include_directories=False):
+  """Write entries to a ZIP file, optionally including parent directories."""
+  with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED,
+                       allowZip64=True, strict_timestamps=False) as archive:
+    if include_directories:
+      # Preserve the directory entries emitted by the old Windows packer.
+      directories = {
+          parent for entry in entries for parent in pathlib.Path(entry).parents
+          if parent != pathlib.Path('.')
+      }
+      for directory in sorted(directories):
+        archive.write(directory)
+    for entry in sorted(entries):
+      archive.write(entry)
+
+
+def write_macos_archive(archive_path, paths):
+  """Create a macOS ZIP archive atomically while preserving symlinks."""
+  archive_dir = os.path.dirname(archive_path) or '.'
+  os.makedirs(archive_dir, exist_ok=True)
+  fd, temp_path = tempfile.mkstemp(
+      prefix='.tempfile.',
+      suffix='.' + os.path.basename(archive_path),
+      dir=archive_dir,
+  )
+  os.close(fd)
+  # Info-ZIP fails if the destination file already exists as an empty file.
+  os.unlink(temp_path)
   try:
-    output = subprocess.check_output(argv, stderr=subprocess.STDOUT)
-    return output
-  except subprocess.CalledProcessError as e:
-    print(e.output)
-    raise e
+    cmd = (
+        ['zip', '-r', '-y', temp_path] +
+        sorted(paths) +
+        ['-x'] +
+        list(MACOS_ZIP_EXCLUDES)
+    )
+    subprocess.run(cmd, check=True)
+    os.replace(temp_path, archive_path)
+  finally:
+    if os.path.exists(temp_path):
+      os.unlink(temp_path)
 
-def main(argv):
-  dist_zip, runtime_deps, target_cpu, _, flatten_val, flatten_relative_to = argv
-  should_flatten = flatten_val == "true"
-  dist_files = set()
-  with open(runtime_deps) as f:
-    for dep in f.readlines():
-      dep = dep.strip()
-      if not skip_path(dep, dist_zip, target_cpu):
-        dist_files.add(dep)
-  if sys.platform == 'darwin' and not should_flatten:
-    execute(['zip', '-r', '-y', dist_zip] + list(dist_files))
+
+def main():
+  """Parse arguments and build the runtime distribution ZIP archive."""
+  parser = argparse.ArgumentParser()
+  parser.add_argument('archive')
+  parser.add_argument('runtime_deps')
+  parser.add_argument('depfile', nargs='?')
+  args = parser.parse_args()
+
+  paths = set(runtime_paths(args.runtime_deps))
+  if sys.platform == 'darwin':
+    write_macos_archive(args.archive, paths)
+    return
+
+  entries = collect_files(paths)
+  if args.depfile:
+    with action_helpers.atomic_output(args.archive) as output:
+      write_archive(output, entries, include_directories=True)
+    action_helpers.write_depfile(args.depfile, args.archive, sorted(entries))
   else:
-    with zipfile.ZipFile(
-      dist_zip, 'w', zipfile.ZIP_DEFLATED, allowZip64=True
-    ) as z:
-      for dep in dist_files:
-        if os.path.isdir(dep):
-          for root, _, files in os.walk(dep):
-            for filename in files:
-              z.write(os.path.join(root, filename))
-        else:
-          basename = os.path.basename(dep)
-          dirname = os.path.dirname(dep)
-          arcname = dep
-          name_to_write = arcname
-          if should_flatten:
-            if flatten_relative_to:
-              if name_to_write.startswith(flatten_relative_to):
-                name_to_write = name_to_write[len(flatten_relative_to):]
-              else:
-                name_to_write = os.path.basename(arcname)
-            else:
-              name_to_write = os.path.basename(arcname)
-          z.write(
-            dep,
-            name_to_write,
-          )
+    with action_helpers.atomic_output(args.archive) as output:
+      write_archive(output, entries)
+
 
 if __name__ == '__main__':
-  sys.exit(main(sys.argv[1:]))
+  main()

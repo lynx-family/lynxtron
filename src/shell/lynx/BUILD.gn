@@ -105,8 +105,17 @@ if (is_mac) {
       inputs = [
         "$root_build_dir/devtool_resources/logbox.zip",
         "$root_build_dir/devtool_resources/lynx-error-parser.js",
+        "$root_build_dir/devtool_resources/switchPage/devtoolSwitch.lynx.bundle",
       ]
-      outputs = [ "$root_build_dir/resources/logbox/lynx-error-parser.js" ]
+      outputs = [
+        "$root_build_dir/resources/logbox/lynx-error-parser.js",
+        "$root_build_dir/resources/switchPage/devtoolSwitch.lynx.bundle",
+      ]
+      data = [
+        "$root_build_dir/devtool_resources/",
+        "$root_build_dir/resources/logbox/",
+        "$root_build_dir/resources/switchPage/",
+      ]
       deps = [ "//lynx/devtool/lynx_devtool:devtool_assets" ]
     }
   }
