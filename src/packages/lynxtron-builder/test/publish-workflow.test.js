@@ -320,9 +320,10 @@ test('Windows builds use and validate the pinned resource compiler', () => {
   assert.match(buildScript, /Test-Path -LiteralPath \$resourceCompiler -PathType Leaf/);
   assert.match(buildScript, /Get-Command rc\.exe -CommandType Application -ErrorAction Stop/);
   assert.match(buildScript, /StringComparison\]::OrdinalIgnoreCase/);
+  const ninjaCommand = 'ninja.exe -C out\\Release $env:LYNXTRON_BUILD_TARGET';
+  assert.ok(buildScript.includes(ninjaCommand));
   assert.ok(
-    buildScript.indexOf('Get-Command rc.exe') <
-      buildScript.indexOf('ninja.exe -C out\\Release lynxtron_app'),
+    buildScript.indexOf('Get-Command rc.exe') < buildScript.indexOf(ninjaCommand),
     'resource compiler validation must run before the expensive build'
   );
 });

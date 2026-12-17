@@ -16,6 +16,10 @@ import("build/tsc.gni")
 import("build/webpack/webpack.gni")
 import("lynxtron_extra.gni")
 
+if (is_win && enable_trace == "perfetto") {
+  import("//v8/gni/snapshot_toolchain.gni")
+}
+
 if (is_mac) {
   import("//build/apple/templates/xib.gni")
   import("//build/config/mac/rules.gni")
@@ -162,15 +166,6 @@ copy("lynxtron_win_resource_files") {
     "shell/app/resources/win/resource.h",
   ]
   outputs = [ "$target_gen_dir/win-resources/{{source_file_part}}" ]
-}
-
-templated_file("lynxtron_version_file") {
-  deps = [ ":lynxtron_version_args" ]
-
-  template = "build/templates/version_string.tmpl"
-  output = "$root_build_dir/version"
-
-  args_files = get_target_outputs(":lynxtron_version_args")
 }
 
 lynx_bts_bundle_deps = [
@@ -1143,10 +1138,11 @@ if (is_win) {
     data = [
       "$root_out_dir/resources/default_app.asar",
       "$root_out_dir/lynx_core.js",
-      "$root_out_dir/lynx_core_dev.js",
       "$root_out_dir/icudtl.dat",
-      "$root_out_dir/parfait.dll",
     ]
+    if (enable_inspector) {
+      data += [ "$root_out_dir/lynx_core_dev.js" ]
+    }
   }
 
   shared_library("lynxtron_shared") {
@@ -1170,7 +1166,7 @@ if (is_win) {
       libs += [ "WebView2LoaderStatic.lib" ]
     }
     output_name = "lynxtron"
-    ldflags = []
+    ldflags = [ "/DELAYLOAD:dbghelp.dll" ]
     if (current_cpu == "x86") {
       # Set the initial stack size to 0.5MiB, instead of the 1.5MiB needed by
       # Chrome's main thread. This saves significant memory on threads (like
@@ -1209,9 +1205,11 @@ if (is_linux) {
     data = [
       "$root_out_dir/resources/default_app.asar",
       "$root_out_dir/lynx_core.js",
-      "$root_out_dir/lynx_core_dev.js",
       "$root_out_dir/icudtl.dat",
     ]
+    if (enable_inspector) {
+      data += [ "$root_out_dir/lynx_core_dev.js" ]
+    }
   }
 
   shared_library("lynxtron_shared") {
@@ -1245,34 +1243,37 @@ template("dist_zip") {
   action(target_name) {
     script = "./build/zip.py"
     deps = [ ":$_runtime_deps_target" ]
+    inputs = [
+      _runtime_deps_file,
+      "//build/action_helpers.py",
+      "//build/gn_helpers.py",
+    ]
     forward_variables_from(invoker,
                            [
                              "outputs",
                              "testonly",
                            ])
-    flatten = false
-    flatten_relative_to = false
-    if (defined(invoker.flatten)) {
-      flatten = invoker.flatten
-      if (defined(invoker.flatten_relative_to)) {
-        flatten_relative_to = invoker.flatten_relative_to
-      }
+    args = rebase_path(outputs + [ _runtime_deps_file ], root_build_dir)
+    if (is_win || is_linux) {
+      depfile = "$target_gen_dir/$target_name.d"
+      args += [ rebase_path(depfile, root_build_dir) ]
     }
-    args = rebase_path(outputs + [ _runtime_deps_file ], root_build_dir) + [
-             target_cpu,
-             target_os,
-             "$flatten",
-             "$flatten_relative_to",
-           ]
   }
 }
 
 dist_zip("lynxtron_dist_zip") {
-  data_deps = [
-    ":lynxtron_app",
-    # ":electron_version_file",
-    # ":licenses",
-  ]
+  data_deps = [ ":lynxtron_app" ]
+  if (is_win) {
+    data_deps += lynxtron_win_dist_extra_deps
+    data = [
+      "$root_out_dir/lynxtron.dll.lib",
+      "$root_out_dir/resources/cursors/",
+    ]
+    if (enable_trace == "perfetto" &&
+        v8_snapshot_toolchain == current_toolchain) {
+      data_deps += [ "//v8:lynx_trace_for_v8_snapshot" ]
+    }
+  }
   deps = data_deps
   outputs = [ "$root_build_dir/dist.zip" ]
 }

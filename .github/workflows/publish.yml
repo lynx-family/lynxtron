@@ -306,6 +306,7 @@ jobs:
           prefer-discrete-gpu: ${{ inputs.prefer_discrete_gpu && 'true' || 'false' }}
           build-arch: ${{ matrix.arch }}
           enable-inspector: 'false'
+          build-target: lynxtron_dist_zip
       - name: Build Windows CEF webview
         env:
           LYNXTRON_PREFER_DISCRETE_GPU: ${{ inputs.prefer_discrete_gpu && 'true' || 'false' }}
@@ -321,46 +322,9 @@ jobs:
           $releaseDir = "$outDir\Release"
           New-Item -ItemType Directory -Force -Path "$workspace\publish" | Out-Null
 
-          # Create lynxtron_archive directory for packaging
-          $archiveDir = "$outDir\lynxtron_archive"
-          if (Test-Path $archiveDir) { Remove-Item -Recurse -Force $archiveDir }
-          New-Item -ItemType Directory -Force -Path $archiveDir | Out-Null
-
-          # Copy all required files to archive directory
-          Copy-Item -Path "$releaseDir\*.exe" -Destination $archiveDir -Force
-          Copy-Item -Path "$releaseDir\*.dll" -Destination $archiveDir -Force
-          Copy-Item -Path "$releaseDir\*.lib" -Destination $archiveDir -Force
-          if (Test-Path "$releaseDir\lynx_core.js") { Copy-Item -Path "$releaseDir\lynx_core.js" -Destination $archiveDir -Force }
-          if (Test-Path "$releaseDir\lynx_core_dev.js") { Copy-Item -Path "$releaseDir\lynx_core_dev.js" -Destination $archiveDir -Force }
-          if (Test-Path "$releaseDir\devtool_resources") { Copy-Item -Recurse -Path "$releaseDir\devtool_resources" -Destination "$archiveDir\devtool_resources" -Force }
-          if (Test-Path "$releaseDir\resources") { Copy-Item -Recurse -Path "$releaseDir\resources" -Destination "$archiveDir\resources" -Force }
-          if (Test-Path "$releaseDir\icudtl.dat") { Copy-Item -Path "$releaseDir\icudtl.dat" -Destination $archiveDir -Force }
-          if (Test-Path "$releaseDir\snapshot_blob.bin") { Copy-Item -Path "$releaseDir\snapshot_blob.bin" -Destination $archiveDir -Force }
-
-          # Remove unnecessary executable files
-          $unwantedExes = @("mksnapshot.exe", "protoc.exe", "torque.exe", "cppgen_plugin.exe", "protozero_plugin.exe", "nasm.exe", "gen-regexp-special-case.exe", "node_js2c.exe", "bytecode_builtins_list_generator.exe")
-          foreach ($exe in $unwantedExes) {
-            $path = Join-Path $archiveDir $exe
-            if (Test-Path $path) { Remove-Item -Force $path }
-          }
-
-          # Create version file
-          Set-Content -Path "$archiveDir\version" -Value $VERSION
-
-          # Clean up empty directories
-          Get-ChildItem -Path $archiveDir -Recurse -Directory | Sort-Object FullName -Descending | ForEach-Object {
-            if ((Get-ChildItem $_.FullName -Force).Count -eq 0) { Remove-Item $_.FullName -Force }
-          }
-
-          # Compress using compress_helper.py
-          Set-Location $outDir
-          python "$workspace\src\tools\compress_helper.py" lynxtron_archive
-          Rename-Item -Path "$outDir\lynxtron_archive.zip" -NewName "lynxtron-v${VERSION}-win32-${{ matrix.arch }}.zip"
-          Move-Item -Path "$outDir\lynxtron-v${VERSION}-win32-${{ matrix.arch }}.zip" -Destination "$workspace\publish\" -Force
-
           $zipPath = "$workspace\publish\lynxtron-v${VERSION}-win32-${{ matrix.arch }}.zip"
-          Write-Host "Created $zipPath"
-          Get-Item $zipPath | Select-Object Name, Length
+          Move-Item -LiteralPath "$releaseDir\dist.zip" -Destination $zipPath -Force
+          Get-Item -LiteralPath $zipPath | Select-Object Name, Length
 
           # Package symbols (pdb files only)
           $symbolsDir = "$outDir\lynxtron-symbols"
@@ -570,6 +534,7 @@ jobs:
           prefer-discrete-gpu: ${{ inputs.prefer_discrete_gpu && 'true' || 'false' }}
           build-arch: ${{ matrix.arch }}
           enable-inspector: 'true'
+          build-target: lynxtron_dist_zip
       - name: Package Windows binary (DevTool)
         shell: PowerShell
         run: |
@@ -579,36 +544,9 @@ jobs:
           $releaseDir = "$outDir\Release"
           New-Item -ItemType Directory -Force -Path "$workspace\publish" | Out-Null
 
-          $archiveDir = "$outDir\lynxtron_archive"
-          if (Test-Path $archiveDir) { Remove-Item -Recurse -Force $archiveDir }
-          New-Item -ItemType Directory -Force -Path $archiveDir | Out-Null
-
-          Copy-Item -Path "$releaseDir\*.exe" -Destination $archiveDir -Force
-          Copy-Item -Path "$releaseDir\*.dll" -Destination $archiveDir -Force
-          Copy-Item -Path "$releaseDir\*.lib" -Destination $archiveDir -Force
-          if (Test-Path "$releaseDir\lynx_core.js") { Copy-Item -Path "$releaseDir\lynx_core.js" -Destination $archiveDir -Force }
-          if (Test-Path "$releaseDir\lynx_core_dev.js") { Copy-Item -Path "$releaseDir\lynx_core_dev.js" -Destination $archiveDir -Force }
-          if (Test-Path "$releaseDir\devtool_resources") { Copy-Item -Recurse -Path "$releaseDir\devtool_resources" -Destination "$archiveDir\devtool_resources" -Force }
-          if (Test-Path "$releaseDir\resources") { Copy-Item -Recurse -Path "$releaseDir\resources" -Destination "$archiveDir\resources" -Force }
-          if (Test-Path "$releaseDir\icudtl.dat") { Copy-Item -Path "$releaseDir\icudtl.dat" -Destination $archiveDir -Force }
-          if (Test-Path "$releaseDir\snapshot_blob.bin") { Copy-Item -Path "$releaseDir\snapshot_blob.bin" -Destination $archiveDir -Force }
-
-          $unwantedExes = @("mksnapshot.exe", "protoc.exe", "torque.exe", "cppgen_plugin.exe", "protozero_plugin.exe", "nasm.exe", "gen-regexp-special-case.exe", "node_js2c.exe", "bytecode_builtins_list_generator.exe")
-          foreach ($exe in $unwantedExes) {
-            $path = Join-Path $archiveDir $exe
-            if (Test-Path $path) { Remove-Item -Force $path }
-          }
-
-          Set-Content -Path "$archiveDir\version" -Value $VERSION
-
-          Get-ChildItem -Path $archiveDir -Recurse -Directory | Sort-Object FullName -Descending | ForEach-Object {
-            if ((Get-ChildItem $_.FullName -Force).Count -eq 0) { Remove-Item $_.FullName -Force }
-          }
-
-          Set-Location $outDir
-          python "$workspace\src\tools\compress_helper.py" lynxtron_archive
-          Rename-Item -Path "$outDir\lynxtron_archive.zip" -NewName "lynxtron-v${VERSION}-win32-${{ matrix.arch }}-devtool.zip"
-          Move-Item -Path "$outDir\lynxtron-v${VERSION}-win32-${{ matrix.arch }}-devtool.zip" -Destination "$workspace\publish\" -Force
+          $zipPath = "$workspace\publish\lynxtron-v${VERSION}-win32-${{ matrix.arch }}-devtool.zip"
+          Move-Item -LiteralPath "$releaseDir\dist.zip" -Destination $zipPath -Force
+          Get-Item -LiteralPath $zipPath | Select-Object Name, Length
 
           $symbolsDir = "$outDir\lynxtron-symbols"
           if (Test-Path $symbolsDir) { Remove-Item -Recurse -Force $symbolsDir }

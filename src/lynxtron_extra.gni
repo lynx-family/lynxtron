@@ -11,6 +11,7 @@ declare_args() {
   lynxtron_app_resources_deps = [ "//src/shell/lynx:lynx_resources" ]
   lynxtron_lib_browser_module_list_path = []
   lynxtron_extension_extra_deps = []
+  lynxtron_win_dist_extra_deps = []
 
   # A single target registering the build's LogSink implementation. Internal
   # builds can select another target without adding closed-source dependencies
