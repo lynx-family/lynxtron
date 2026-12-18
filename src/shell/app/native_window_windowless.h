@@ -5,10 +5,15 @@
 #ifndef LYNXTRON_SHELL_APP_NATIVE_WINDOW_WINDOWLESS_H_
 #define LYNXTRON_SHELL_APP_NATIVE_WINDOW_WINDOWLESS_H_
 
+#include <memory>
 #include <optional>
 #include <string>
 
 #include "shell/app/native_window.h"
+
+namespace lynx::pub {
+class LynxWindowlessRenderer;
+}  // namespace lynx::pub
 
 namespace lynxtron {
 
@@ -21,6 +26,9 @@ class NativeWindowWindowless : public NativeWindow {
   void Close() override;
   void CloseImmediately() override;
   bool IsWindowless() const override;
+  void AttachRenderer(
+      const std::shared_ptr<lynx::pub::LynxWindowlessRenderer>& renderer);
+  void SetBackgroundColor(SkColor color) override;
   void Focus(bool focus) override;
   bool IsFocused() override;
   void Show() override;
@@ -99,6 +107,7 @@ class NativeWindowWindowless : public NativeWindow {
   gfx::Rect ContentBoundsToWindowBounds(const gfx::Rect& bounds) const override;
   gfx::Rect WindowBoundsToContentBounds(const gfx::Rect& bounds) const override;
 
+  std::weak_ptr<lynx::pub::LynxWindowlessRenderer> renderer_;
   gfx::Rect bounds_;
   std::string title_;
   ui::ZOrderLevel z_order_ = ui::ZOrderLevel::kNormal;

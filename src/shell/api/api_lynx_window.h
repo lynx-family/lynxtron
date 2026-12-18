@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "base/files/file_path.h"
+#include "base/functional/callback_forward.h"
 #include "shell/api/api_base_window.h"
 #include "shell/api/lynx_view/lynx_view.h"
 #include "shell/api/lynx_view/lynx_view_client.h"
@@ -58,6 +59,8 @@ class LynxWindow : public BaseWindow, public lynxtron::LynxViewClient {
   void CustomReport(const std::string& custom_data);
 
   void SetFpsMonitorEnabled(bool enabled, uint32_t sample_interval_millis);
+  void TakeSnapshotForTesting(
+      base::OnceCallback<void(std::optional<std::string>)> callback);
 
  protected:
   LynxWindow(gin::Arguments* args, const gin_helper::Dictionary& options);
@@ -171,6 +174,9 @@ class LynxWindow : public BaseWindow, public lynxtron::LynxViewClient {
 #endif
   base::WeakPtrFactory<LynxWindow> weak_factory_{this};
   std::unique_ptr<LynxViewStateObserver> lynx_view_state_observer_;
+  std::vector<base::OnceCallback<void(std::optional<std::string>)>>
+      pending_snapshot_callbacks_;
+  bool has_rasterized_frame_ = false;
   std::optional<std::string> data_str_ = std::nullopt;
   std::optional<std::string> global_props_ = std::nullopt;
   std::optional<std::string> current_resource_base_url_ = std::nullopt;

@@ -11,3 +11,4 @@
 0017-Feature-Harmony-Use-Node-owned-desktop-runtime.patch
 0018-BugFix-Linux-Export-image-fetcher-and-SVG-factories.patch
 0019-BugFix-Linux-Export-VsyncWaiterService-Create-from-host.patch
+0020-Feature-Support-windowless-canvas-background-color.patch

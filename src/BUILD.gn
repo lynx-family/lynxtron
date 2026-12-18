@@ -79,6 +79,9 @@ config("lynxtron_lib_config") {
     "ENABLE_HEADLESS=${is_headless}",
     "ENABLE_TESTBENCH_REPLAY=${enable_lynxtron_testbench_replay}",
   ]
+  if (enable_screenshot_service) {
+    defines += [ "ENABLE_SCREENSHOT_SERVICE=1" ]
+  }
   if (is_mac && is_mas_build) {
     defines += [ "MAS_BUILD" ]
   }
@@ -1311,6 +1314,54 @@ test("logging_unittests") {
   ]
 }
 
+if (is_headless) {
+  source_set("windowless_background_color_unittest_sources") {
+    testonly = true
+    sources = [ "shell/api/lynx_view/windowless_background_color_unittest.cc" ]
+    if (!enable_screenshot_service) {
+      sources += [ "$lynxtron_testbench_lynx_root/clay/shell/common/services/screenshot_encoder.cc" ]
+    }
+    include_dirs = [
+      ".",
+      "./shell",
+      lynxtron_testbench_lynx_root,
+    ]
+    deps = [
+      ":lynxtron_lib",
+      "$lynxtron_testbench_lynx_root/clay/shell/common",
+      "shell/ui/gfx",
+      "shell/ui/gfx/codec",
+      "//base",
+      "//testing/gtest",
+      "//third_party/skia",
+    ]
+    deps += lynxtron_lib_extra_deps
+    if (is_clang) {
+      cflags = [ "-Wno-macro-redefined" ]
+    }
+    configs += [
+      ":lynxtron_lib_config",
+      "$lynxtron_testbench_lynx_root/clay:config",
+    ]
+  }
+
+  if (is_linux) {
+    test("windowless_background_color_unittests") {
+      deps = [
+        ":default_log_sink_registration",
+        ":windowless_background_color_unittest_sources",
+        "//testing/gtest",
+        "//testing/gtest:gtest_main",
+      ]
+      configs += lynxtron_lib_extra_configs
+      ldflags = [
+        "-Wl,--export-dynamic",
+        "-l:libepoxy.so.0",
+      ]
+    }
+  }
+}
+
 test("lynxtron_unittests") {
   deps = [
     ":default_log_sink",
@@ -1324,6 +1375,9 @@ test("lynxtron_unittests") {
     "//testing/gtest",
     "//v8",
   ]
+  if (is_headless) {
+    deps += [ ":windowless_background_color_unittest_sources" ]
+  }
   deps += lynxtron_lib_extra_deps
   configs += lynxtron_lib_extra_configs
   configs += [ "//v8:external_startup_data" ]

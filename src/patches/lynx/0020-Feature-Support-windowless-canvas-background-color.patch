@@ -1,0 +1,356 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynxtron Authors <scripts@lynxtron>
+Date: Tue, 15 Dec 2026 23:01:30 +0800
+Subject: [PATCH] [BugFix][Windowless] Clear the canvas to the host backdrop
+
+Dispatch the host color through RasterizerService, sync it into
+DisplayCompositor retained-scene composition, and mark snapshot pixels as
+premultiplied RGBA before encoding, without changing page CSS.
+---
+ clay/common/graphics/screenshot.h             |  2 +-
+ clay/shell/common/display_compositor.cc       |  3 +-
+ clay/shell/common/display_compositor.h        |  4 ++
+ clay/shell/common/rasterizer.cc               | 38 ++++++++++++++++---
+ clay/shell/common/rasterizer.h                |  6 ++-
+ clay/shell/common/screenshot_utils.cc         |  3 +-
+ .../common/services/screenshot_encoder.cc     | 10 +++--
+ clay/shell/common/shell.cc                    |  5 ++-
+ clay/shell/common/shell.h                     |  4 +-
+ .../capi/lynx_windowless_renderer_capi.h      |  5 +++
+ .../windowless/lynx_ui_renderer_windowless.cc |  4 +-
+ .../windowless/lynx_windowless_renderer.cc    | 18 +++++++++
+ 12 files changed, 82 insertions(+), 20 deletions(-)
+
+diff --git a/clay/common/graphics/screenshot.h b/clay/common/graphics/screenshot.h
+index 6a05d86d7..143dc49eb 100644
+--- a/clay/common/graphics/screenshot.h
++++ b/clay/common/graphics/screenshot.h
+@@ -42,7 +42,7 @@ struct ScreenshotRequest {
+   std::optional<ScreenshotCallback> callback_;
+   std::string format_;
+   int every_nth_frame_;
+-  uint32_t background_color_ = 0xffffffff;
++  std::optional<uint32_t> background_color_;
+ };
+ 
+ }  // namespace clay
+diff --git a/clay/shell/common/display_compositor.cc b/clay/shell/common/display_compositor.cc
+index a55b6e1d2..84b246c78 100644
+--- a/clay/shell/common/display_compositor.cc
++++ b/clay/shell/common/display_compositor.cc
+@@ -152,7 +152,8 @@ bool DisplayCompositor::Submit(
+   // the window's buffer age permits partial repaint.
+   frame->Prepare(std::nullopt);
+   auto* canvas = frame->GetCanvas();
+-  CANVAS_CLEAR(canvas, Color::kTransparent());
++  CANVAS_CLEAR(canvas,
++               scene_ ? Color(background_color_) : Color::kTransparent());
+   CANVAS_SAVE(canvas);
+   // The raster image already includes the root transform. Preserve the output
+   // canvas's original matrix for the existing platform-view composition path.
+diff --git a/clay/shell/common/display_compositor.h b/clay/shell/common/display_compositor.h
+index 73035f944..d3802c9dd 100644
+--- a/clay/shell/common/display_compositor.h
++++ b/clay/shell/common/display_compositor.h
+@@ -42,6 +42,9 @@ class DisplayCompositor {
+   // Call with the render context current when invalidating a page or surface.
+   void Clear();
+   bool CanPresentImage(int64_t image_id) const;
++  void SetBackgroundColor(uint32_t background_color) {
++    background_color_ = background_color;
++  }
+ 
+  private:
+   bool Submit(const SurfaceFrame::SubmitInfo& submit_info,
+@@ -54,6 +57,7 @@ class DisplayCompositor {
+   std::shared_ptr<DisplayScene> scene_;
+   skity::Vec2 frame_size_;
+   skity::Matrix root_transform_;
++  uint32_t background_color_ = 0;
+ };
+ 
+ }  // namespace clay
+diff --git a/clay/shell/common/rasterizer.cc b/clay/shell/common/rasterizer.cc
+index 73c88b3ad..c1a6c8d2a 100644
+--- a/clay/shell/common/rasterizer.cc
++++ b/clay/shell/common/rasterizer.cc
+@@ -101,6 +101,8 @@ void Rasterizer::Setup(std::unique_ptr<Surface> surface) {
+       (use_shared_image || !surface->GetContext())) {
+     display_compositor_ = std::make_unique<DisplayCompositor>(
+         std::move(surface), compositor_service_);
++    display_compositor_->SetBackgroundColor(
++        background_color_.value_or(Color::kTransparent().Value()));
+     surface_ = std::make_unique<SharedImageSurface>(
+         display_compositor_->surface(),
+         GetRasterCacheSampleCount(platform_const_service_->GetSettings()), true,
+@@ -141,12 +143,18 @@ void Rasterizer::Teardown() {
+   display_compositor_.reset();
+ 
+   last_layer_tree_.reset();
++  background_color_dirty_ = false;
+   last_ignore_raster_cache_.store(false, std::memory_order_relaxed);
+ }
+ 
+ void Rasterizer::CleanForRecycle() {
+   user_override_resource_cache_bytes_ = false;
+   last_layer_tree_.reset();
++  background_color_.reset();
++  background_color_dirty_ = false;
++  if (display_compositor_) {
++    display_compositor_->SetBackgroundColor(Color::kTransparent().Value());
++  }
+   last_ignore_raster_cache_.store(false, std::memory_order_relaxed);
+   compositor_context_ = std::make_unique<clay::CompositorContext>(*this);
+   if (unref_queue_) {
+@@ -482,6 +490,7 @@ RasterStatus Rasterizer::DrawToSurfaceUnsafe(
+     if (frame->framebuffer_info().supports_partial_repaint) {
+       damage.emplace();
+       if (frame->framebuffer_info().existing_damage &&
++          !background_color_dirty_ &&
+           (!display_compositor_ ||
+            (last_layer_tree_ &&
+             !last_layer_tree_->paint_region_map().empty()))) {
+@@ -524,7 +533,8 @@ RasterStatus Rasterizer::DrawToSurfaceUnsafe(
+     }
+     RasterStatus raster_status = compositor_frame->Raster(
+         layer_tree, ignore_raster_cache, damage ? &*damage : nullptr,
+-        Color::kTransparent().Value(), use_display_compositor, [&] {
++        background_color_.value_or(Color::kTransparent().Value()),
++        use_display_compositor, [&] {
+           frame->Prepare(damage ? damage->GetBufferDamage() : std::nullopt);
+         });
+     if (frame_timings_recorder) {
+@@ -598,6 +608,7 @@ RasterStatus Rasterizer::DrawToSurfaceUnsafe(
+             FrameTimingKey::kSubmitFrameEnd);
+       }
+     }
++    background_color_dirty_ = false;
+     compositor_context_->raster_cache().EndFrame();
+     if (frame_timings_recorder) {
+       frame_timings_recorder->RecordRasterEnd(
+@@ -665,11 +676,12 @@ ScreenshotData Rasterizer::ScreenshotDisplayScene(uint32_t background_color) {
+ 
+ ScreenshotData Rasterizer::ScreenshotLastLayerTree(
+     ScreenshotData::ScreenshotType type, bool base64_encode,
+-    uint32_t background_color) {
+-  auto* layer_tree = GetLastLayerTree();
+-  return TakeScreenshotWithBase64(layer_tree, type, surface_.get(),
+-                                  compositor_context_.get(), base64_encode,
+-                                  background_color);
++    std::optional<uint32_t> background_color) {
++  return TakeScreenshotWithBase64(
++      GetLastLayerTree(), type, surface_.get(), compositor_context_.get(),
++      base64_encode,
++      background_color.value_or(
++          background_color_.value_or(Color::kWhite().Value())));
+ }
+ 
+ void Rasterizer::AddNextFrameCallback(const fml::closure& callback) {
+@@ -772,4 +784,18 @@ void Rasterizer::SetRenderSettings(
+     fml::RefPtr<clay::RenderSettings> render_settings) {
+   render_settings_ = render_settings;
+ }
++
++void Rasterizer::SetBackgroundColor(uint32_t color) {
++  if (background_color_ == color) {
++    return;
++  }
++  background_color_ = color;
++  if (display_compositor_) {
++    display_compositor_->SetBackgroundColor(color);
++  }
++  if (last_layer_tree_) {
++    background_color_dirty_ = true;
++    raster_frame_service_->RequestRasterFrame();
++  }
++}
+ }  // namespace clay
+diff --git a/clay/shell/common/rasterizer.h b/clay/shell/common/rasterizer.h
+index 8e35ad974..6d94aa0f2 100644
+--- a/clay/shell/common/rasterizer.h
++++ b/clay/shell/common/rasterizer.h
+@@ -227,7 +227,7 @@ class Rasterizer final : public Stopwatch::RefreshRateUpdater,
+   ///
+   ScreenshotData ScreenshotLastLayerTree(
+       ScreenshotData::ScreenshotType type, bool base64_encode,
+-      uint32_t background_color = Color::kTransparent().Value());
++      std::optional<uint32_t> background_color = Color::kTransparent().Value());
+ 
+   ScreenshotData ScreenshotDisplayScene(uint32_t background_color);
+ 
+@@ -306,6 +306,8 @@ class Rasterizer final : public Stopwatch::RefreshRateUpdater,
+ 
+   void SetRenderSettings(fml::RefPtr<clay::RenderSettings> render_settings);
+ 
++  void SetBackgroundColor(uint32_t color);
++
+   fml::RefPtr<PaintImage> MakeRasterSnapshot(
+       std::unique_ptr<LayerTree> layer_tree);
+ 
+@@ -362,6 +364,8 @@ class Rasterizer final : public Stopwatch::RefreshRateUpdater,
+   std::vector<std::pair<uint64_t, fml::closure>> next_frame_snapshot_callbacks_;
+   bool user_override_resource_cache_bytes_;
+   std::optional<size_t> max_cache_bytes_;
++  std::optional<uint32_t> background_color_;
++  bool background_color_dirty_ = false;
+   fml::RefPtr<GPUUnrefQueue> unref_queue_;
+   fml::RefPtr<clay::RenderSettings> render_settings_;
+   bool last_memory_strategy_ = false;  // true: low memory usage, false: normal
+diff --git a/clay/shell/common/screenshot_utils.cc b/clay/shell/common/screenshot_utils.cc
+index ef1d46458..f93da64f2 100644
+--- a/clay/shell/common/screenshot_utils.cc
++++ b/clay/shell/common/screenshot_utils.cc
+@@ -56,7 +56,8 @@ static sk_sp<SkData> ScreenshotLayerTreeAsImage(
+     clay::CompositorContext& compositor_context, bool compressed,
+     uint32_t background_color) {
+   auto sk_image = TakeScreenshotWithOpaque(tree, surface, compositor_context,
+-                                           true, background_color);
++                                           Color(background_color).Opaque(),
++                                           background_color);
+   if (!sk_image) {
+     return nullptr;
+   }
+diff --git a/clay/shell/common/services/screenshot_encoder.cc b/clay/shell/common/services/screenshot_encoder.cc
+index 2f007f6a0..b38fcaf62 100644
+--- a/clay/shell/common/services/screenshot_encoder.cc
++++ b/clay/shell/common/services/screenshot_encoder.cc
+@@ -65,7 +65,7 @@ SkPixmap ScreenshotEncoder::ScaleImage(ScreenshotData screenshot,
+   size_t image_height = screenshot.frame_size.y;
+ 
+   auto image_info = SkImageInfo::Make(
+-      image_width, image_height, kRGBA_8888_SkColorType, kUnpremul_SkAlphaType);
++      image_width, image_height, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
+   auto image = SkImages::RasterFromData(image_info, data, image_width * 4);
+ 
+   if (!image) {
+@@ -189,7 +189,9 @@ std::shared_ptr<skity::Pixmap> ScreenshotEncoder::ScaleImage(
+   std::shared_ptr<skity::Data> skity_data =
+       skity::Data::MakeWithCopy(data->RawData(), data->Size());
+   std::shared_ptr<skity::Pixmap> pixmap = std::make_shared<skity::Pixmap>(
+-      std::move(skity_data), image_width, image_height);
++      std::move(skity_data), static_cast<uint32_t>(image_width),
++      static_cast<uint32_t>(image_height),
++      skity::AlphaType::kPremul_AlphaType);
+ 
+   float scale = GetScale(image_width, image_height, request.max_width_,
+                          request.max_height_);
+@@ -207,7 +209,9 @@ std::shared_ptr<skity::Pixmap> ScreenshotEncoder::ScaleImage(
+   int scaled_width = scale * image_width;
+   int scaled_height = scale * image_height;
+   std::shared_ptr<skity::Pixmap> scaled_pixmap =
+-      std::make_shared<skity::Pixmap>(scaled_width, scaled_height);
++      std::make_shared<skity::Pixmap>(static_cast<uint32_t>(scaled_width),
++                                      static_cast<uint32_t>(scaled_height),
++                                      skity::AlphaType::kPremul_AlphaType);
+ 
+   if (!image->ScalePixels(scaled_pixmap, nullptr,
+                           skity::SamplingOptions(skity::FilterMode::kLinear,
+diff --git a/clay/shell/common/shell.cc b/clay/shell/common/shell.cc
+index a65aa16d6..f87c320be 100644
+--- a/clay/shell/common/shell.cc
++++ b/clay/shell/common/shell.cc
+@@ -1240,7 +1240,8 @@ ScreenshotData Shell::ScreenshotDisplaySceneSync(uint32_t background_color) {
+ }
+ 
+ ScreenshotData Shell::ScreenshotSync(
+-    ScreenshotData::ScreenshotType screenshot_type, uint32_t background_color) {
++    ScreenshotData::ScreenshotType screenshot_type,
++    std::optional<uint32_t> background_color) {
+   TRACE_EVENT("clay", "Shell::ScreenshotSync");
+   constexpr int kScreenshotTimeoutMs = 30;
+ 
+@@ -1311,7 +1312,7 @@ ScreenshotData Shell::ScreenshotSync(
+ }
+ 
+ void Shell::ScreenshotAsync(ScreenshotData::ScreenshotType screenshot_type,
+-                            uint32_t background_color,
++                            std::optional<uint32_t> background_color,
+                             std::function<void(ScreenshotData)> callback) {
+   fml::RefPtr<fml::TaskRunner> platform_task_runner =
+       task_runners_.GetPlatformTaskRunner();
+diff --git a/clay/shell/common/shell.h b/clay/shell/common/shell.h
+index ed3f21304..0675e68bb 100644
+--- a/clay/shell/common/shell.h
++++ b/clay/shell/common/shell.h
+@@ -250,12 +250,12 @@ class Shell final : public PlatformView::Delegate,
+   /// @return     The screenshot result.
+   ///
+   ScreenshotData ScreenshotSync(ScreenshotData::ScreenshotType type,
+-                                uint32_t background_color);
++                                std::optional<uint32_t> background_color);
+ 
+   ScreenshotData ScreenshotDisplaySceneSync(uint32_t background_color);
+ 
+   void ScreenshotAsync(ScreenshotData::ScreenshotType type,
+-                       uint32_t background_color,
++                       std::optional<uint32_t> background_color,
+                        std::function<void(ScreenshotData)> callback);
+ 
+   //----------------------------------------------------------------------------
+diff --git a/platform/embedder/public/capi/lynx_windowless_renderer_capi.h b/platform/embedder/public/capi/lynx_windowless_renderer_capi.h
+index 06785fae7..b96c59cfa 100644
+--- a/platform/embedder/public/capi/lynx_windowless_renderer_capi.h
++++ b/platform/embedder/public/capi/lynx_windowless_renderer_capi.h
+@@ -112,6 +112,11 @@ lynx_windowless_renderer_get_color_space(lynx_windowless_renderer_t* renderer);
+ LYNX_CAPI_EXPORT void* lynx_windowless_renderer_get_user_data(
+     lynx_windowless_renderer_t*);
+ 
++// Sets the canvas background color in non-premultiplied 0xAARRGGBB format
++// on the platform thread, after creating the LynxView.
++LYNX_CAPI_EXPORT void lynx_windowless_renderer_set_background_color(
++    lynx_windowless_renderer_t*, uint32_t color);
++
+ // Optional platform-driven synchronous composition for windowless embedders.
+ // Currently validated only on the Linux windowless backend. Other platforms
+ // have not been validated and are not guaranteed to work. API presence and a
+diff --git a/platform/embedder/windowless/lynx_ui_renderer_windowless.cc b/platform/embedder/windowless/lynx_ui_renderer_windowless.cc
+index 0c6f7dda0..0181daa25 100644
+--- a/platform/embedder/windowless/lynx_ui_renderer_windowless.cc
++++ b/platform/embedder/windowless/lynx_ui_renderer_windowless.cc
+@@ -99,9 +99,7 @@ LynxUIRendererWindowless::LynxUIRendererWindowless(lynx_view_builder_t* builder)
+       clay::MakeVsyncRequestCallback(builder->custom_vsync_monitor),
+       windowless_renderer_->enable_sync_compositor);
+   headless_engine_->SetHeadlessDelegate(this);
+-  if (windowless_renderer_->enable_sync_compositor) {
+-    windowless_renderer_->headless_engine = headless_engine_.get();
+-  }
++  windowless_renderer_->headless_engine = headless_engine_.get();
+ 
+   auto* view_context =
+       static_cast<clay::ViewContext*>(headless_engine_->GetViewContext());
+diff --git a/platform/embedder/windowless/lynx_windowless_renderer.cc b/platform/embedder/windowless/lynx_windowless_renderer.cc
+index e57ccbb9f..d6cea5f6b 100644
+--- a/platform/embedder/windowless/lynx_windowless_renderer.cc
++++ b/platform/embedder/windowless/lynx_windowless_renderer.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "base/include/log/logging.h"
+ #include "build/build_config.h"
++#include "clay/shell/common/rasterizer.h"
++#include "clay/shell/common/services/rasterizer_service.h"
+ #include "clay/shell/platform/headless/clay_headless_engine.h"
+ #include "platform/embedder/windowless/lynx_windowless_renderer_priv.h"
+ #include "platform/embedder/windowless/windowless_ui_task_runner_delegate.h"
+@@ -50,6 +52,22 @@ LYNX_EXTERN_C void* lynx_windowless_renderer_get_user_data(
+       ->user_data;
+ }
+ 
++LYNX_EXTERN_C void lynx_windowless_renderer_set_background_color(
++    lynx_windowless_renderer_t* renderer, uint32_t color) {
++  auto* impl =
++      reinterpret_cast<lynx::embedder::LynxWindowlessRenderer*>(renderer);
++  if (!impl || !impl->headless_engine ||
++      !impl->headless_engine->IsReadyForFrame()) {
++    return;
++  }
++  clay::Puppet<clay::Owner::kPlatform, clay::RasterizerService> service =
++      impl->headless_engine->GetServiceManager()
++          ->GetService<clay::RasterizerService>();
++  service.Act([color](auto& service) {
++    service.GetRasterizer()->SetBackgroundColor(color);
++  });
++}
++
+ LYNX_EXTERN_C bool lynx_windowless_renderer_set_sync_compositor(
+     lynx_windowless_renderer_t* renderer, bool enabled) {
+   auto* impl =

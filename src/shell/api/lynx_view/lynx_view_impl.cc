@@ -11,6 +11,7 @@
 #include "base/containers/span.h"
 #include "base/files/file_path.h"
 #include "base/functional/bind.h"
+#include "base/functional/callback.h"
 #include "base/memory/weak_ptr.h"
 #include "build/build_config.h"
 #include "lynx/platform/embedder/public/capi/lynx_view_builder_capi.h"
@@ -344,6 +345,39 @@ void LynxViewImpl::EnterForeground() {
 
 void LynxViewImpl::EnterBackground() {
   lynx_view_->OnEnterBackground();
+}
+
+void LynxViewImpl::TakeSnapshotForTesting(
+    base::OnceCallback<void(std::optional<std::string>)> callback) {
+#if defined(ENABLE_SCREENSHOT_SERVICE)
+  if (!lynx_view_) {
+    std::move(callback).Run(std::nullopt);
+    return;
+  }
+  auto shared_callback =
+      std::make_shared<base::OnceCallback<void(std::optional<std::string>)>>(
+          std::move(callback));
+  if (!lynx_view_->TakeSnapshot(
+          0, 0, 100, kLynxViewSnapshotFormatPNG,
+          [shared_callback](std::string base64_png) {
+            lynxtron::GlobalThread::GetUIThreadTaskRunner()->PostTask(
+                FROM_HERE, base::BindOnce(
+                               [](std::shared_ptr<base::OnceCallback<void(
+                                      std::optional<std::string>)>> cb,
+                                  std::string encoded) {
+                                 if (*cb) {
+                                   std::move(*cb).Run(std::move(encoded));
+                                 }
+                               },
+                               shared_callback, std::move(base64_png)));
+          })) {
+    if (*shared_callback) {
+      std::move(*shared_callback).Run(std::nullopt);
+    }
+  }
+#else
+  std::move(callback).Run(std::nullopt);
+#endif
 }
 
 void LynxViewImpl::OnPageStart(const char* url) {

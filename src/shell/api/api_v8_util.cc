@@ -7,11 +7,17 @@
 // LICENSE file in the root directory of this source tree.
 
 #include <iterator>
+#include <optional>
+#include <string>
 #include <utility>
 
+#include "base/functional/bind.h"
 #include "base/run_loop.h"
+#include "shell/api/api_lynx_window.h"
 #include "shell/common/gin_converters/std_converter.h"
 #include "shell/common/gin_helper/dictionary.h"
+#include "shell/common/gin_helper/handle.h"
+#include "shell/common/gin_helper/promise.h"
 #include "shell/common/node_includes.h"
 #include "v8/include/v8-profiler.h"
 
@@ -100,6 +106,38 @@ void RunUntilIdle() {
   base::RunLoop().RunUntilIdle();
 }
 
+bool IsLynxWindowSnapshotSupportedForTesting() {
+#if defined(ENABLE_SCREENSHOT_SERVICE)
+  return true;
+#else
+  return false;
+#endif
+}
+
+v8::Local<v8::Promise> TakeLynxWindowSnapshotForTesting(
+    v8::Isolate* isolate,
+    gin_helper::Handle<lynxtron::api::LynxWindow> window) {
+  gin_helper::Promise<v8::Local<v8::Value>> promise(isolate);
+  v8::Local<v8::Promise> handle = promise.GetHandle();
+  if (window.IsEmpty()) {
+    promise.Resolve(v8::Null(isolate));
+    return handle;
+  }
+  window->TakeSnapshotForTesting(base::BindOnce(
+      [](gin_helper::Promise<v8::Local<v8::Value>> promise,
+         std::optional<std::string> base64_png) {
+        v8::Isolate* isolate = promise.isolate();
+        v8::HandleScope handle_scope(isolate);
+        if (!base64_png.has_value() || base64_png->empty()) {
+          promise.Resolve(v8::Null(isolate));
+          return;
+        }
+        promise.Resolve(gin::ConvertToV8(isolate, *base64_png));
+      },
+      std::move(promise)));
+  return handle;
+}
+
 void Initialize(v8::Local<v8::Object> exports,
                 v8::Local<v8::Value> unused,
                 v8::Local<v8::Context> context,
@@ -114,6 +152,10 @@ void Initialize(v8::Local<v8::Object> exports,
                  &RequestGarbageCollectionForTesting);
   dict.SetMethod("triggerFatalErrorForTesting", &TriggerFatalErrorForTesting);
   dict.SetMethod("runUntilIdle", &RunUntilIdle);
+  dict.SetMethod("isLynxWindowSnapshotSupportedForTesting",
+                 &IsLynxWindowSnapshotSupportedForTesting);
+  dict.SetMethod("takeLynxWindowSnapshotForTesting",
+                 &TakeLynxWindowSnapshotForTesting);
 }
 
 }  // namespace
