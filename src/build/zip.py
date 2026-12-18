@@ -19,8 +19,15 @@ import action_helpers
 # Debugger support and symbols are distributed separately from the runtime.
 EXTENSIONS_TO_SKIP = ('.pdb', '.debug', '.dsym')
 FILE_NAMES_TO_SKIP = {'dbgcore.dll', 'dbghelp.dll', 'msdia140.dll'}
-# ANGLE test data and generated metadata are not runtime resources.
-PATHS_TO_SKIP = {'angledata', 'debug', 'gen/angle/angle_commit.h'}
+# ANGLE test data, generated metadata, and the standalone V8 snapshot blob are
+# not runtime resources. The app embeds the Node snapshot (which includes the
+# base V8 snapshot), so snapshot_blob.bin is kept only for build tools.
+PATHS_TO_SKIP = {
+    'angledata',
+    'debug',
+    'gen/angle/angle_commit.h',
+    'snapshot_blob.bin',
+}
 ANGLE_TEST_PREFIXES = ('libvkicd_mock_', 'vkicd_mock_')
 MACOS_ZIP_EXCLUDES = (
     '*.pdb',

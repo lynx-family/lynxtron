@@ -6,6 +6,7 @@ import("//lynx/clay/common/config.gni")
 import("//lynx/config.gni")
 import("//lynx/core/Lynx.gni")
 import("//testing/test.gni")
+import("//third_party/node/node.gni")
 import("//tools/v8_context_snapshot/v8_context_snapshot.gni")
 import("../config.gni")
 import("build/asar.gni")
@@ -16,10 +17,6 @@ import("build/tsc.gni")
 import("build/webpack/webpack.gni")
 import("lynxtron_extra.gni")
 
-if (is_win && enable_trace == "perfetto") {
-  import("//v8/gni/snapshot_toolchain.gni")
-}
-
 if (is_mac) {
   import("//build/apple/templates/xib.gni")
   import("//build/config/mac/rules.gni")
@@ -29,6 +26,11 @@ if (is_mac) {
   assert(
       mac_deployment_target == "12.0",
       "Chromium has updated the mac_deployment_target, please update this assert and flag this as a breaking change (docs/breaking-changes.md)")
+}
+
+if (is_mac || is_win || is_linux) {
+  assert(node_use_node_snapshot,
+         "Lynxtron requires the embedded Node startup snapshot")
 }
 
 lynxtron_project_name = "lynxtron"
@@ -486,6 +488,7 @@ source_set("lynxtron_lib") {
     "//gin",
     "//third_party/libxml:xml_writer",
     "//third_party/node:libnode",
+    "//third_party/node:node_snapshot",
     "//third_party/re2",
     "//url",
     "//v8",
@@ -945,15 +948,6 @@ if (is_mac) {
     }
     if (v8_use_external_startup_data) {
       public_deps += [ "//v8" ]
-      sources += [ "$root_out_dir/snapshot_blob.bin" ]
-
-      # TODO(Guo Xi): review use_v8_context_snapshot
-      # if (use_v8_context_snapshot) {
-      #   sources += [ "$root_out_dir/$v8_context_snapshot_filename" ]
-      #   public_deps += [ "//tools/v8_context_snapshot" ]
-      # } else {
-      #   sources += [ "$root_out_dir/snapshot_blob.bin" ]
-      # }
     }
     outputs = [ "{{bundle_resources_dir}}/{{source_file_part}}" ]
   }
@@ -1269,10 +1263,6 @@ dist_zip("lynxtron_dist_zip") {
       "$root_out_dir/lynxtron.dll.lib",
       "$root_out_dir/resources/cursors/",
     ]
-    if (enable_trace == "perfetto" &&
-        v8_snapshot_toolchain == current_toolchain) {
-      data_deps += [ "//v8:lynx_trace_for_v8_snapshot" ]
-    }
   }
   deps = data_deps
   outputs = [ "$root_build_dir/dist.zip" ]
