@@ -16,8 +16,8 @@
 #include <memory>
 
 #include "base/mac/mac_util.h"
+#include "skia/core/sk_bitmap.h"
 #include "skia/ext/skia_utils_mac.h"
-#include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/base/resource/resource_scale_factor.h"
 #include "ui/gfx/image/image_skia.h"
 #include "ui/gfx/image/image_skia_rep.h"

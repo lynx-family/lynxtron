@@ -9,9 +9,8 @@
 #ifndef LYNXTRON_SHELL_UI_SKIA_EXT_IMAGE_OPERATIONS_H_
 #define LYNXTRON_SHELL_UI_SKIA_EXT_IMAGE_OPERATIONS_H_
 
-#include "third_party/skia/include/core/SkBitmap.h"
-#include "third_party/skia/include/core/SkPixmap.h"
-#include "third_party/skia/include/core/SkTypes.h"
+#include "skia/core/sk_bitmap.h"
+#include "skia/core/sk_types.h"
 
 struct SkIRect;
 

@@ -26,12 +26,11 @@
 #include "base/sequence_checker.h"
 #include "base/trace_event/trace_event.h"
 #include "build/build_config.h"
-#include "third_party/skia/include/core/SkBitmap.h"
+#include "skia/core/sk_bitmap.h"
 #include "ui/base/resource/resource_scale_factor.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
 #include "ui/gfx/geometry/size_conversions.h"
-#include "ui/gfx/geometry/skia_conversions.h"
 #include "ui/gfx/image/image_skia_operations.h"
 #include "ui/gfx/image/image_skia_rep.h"
 #include "ui/gfx/image/image_skia_source.h"
@@ -258,8 +257,9 @@ std::vector<ImageSkiaRep>::const_iterator ImageSkiaStorage::FindRepresentation(
     }
     if (scale != resource_scale) {
       auto iter = FindRepresentation(resource_scale, fetch_new_image);
-      CHECK(iter != image_reps_.end());
-      image = iter->unscaled() ? (*iter) : ScaleImageSkiaRep(*iter, scale);
+      if (iter != image_reps_.end()) {
+        image = iter->unscaled() ? (*iter) : ScaleImageSkiaRep(*iter, scale);
+      }
     } else {
       image = source_->GetImageForScale(scale);
       // Image may be missing for the specified scale in some cases, such like

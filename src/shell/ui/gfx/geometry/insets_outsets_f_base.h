@@ -12,8 +12,6 @@
 #include <algorithm>
 #include <string>
 
-#include "base/component_export.h"
-
 namespace gfx {
 
 // This is the base template class of InsetsF and OutsetsF.
@@ -118,7 +116,7 @@ class InsetsOutsetsFBase {
   }
 
   // Returns a string representation of the insets/outsets.
-  COMPONENT_EXPORT(GEOMETRY) std::string ToString() const;
+  std::string ToString() const;
 
  private:
   float top_ = 0.f;

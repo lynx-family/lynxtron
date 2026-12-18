@@ -18,13 +18,10 @@
 #include "base/logging.h"
 #include "base/notreached.h"
 #include "base/synchronization/lock.h"
+#include "skia/core/sk_color_space.h"
 #include "skia/ext/skcolorspace_primaries.h"
 #include "skia/ext/skcolorspace_trfn.h"
-#include "third_party/skia/include/core/SkColorSpace.h"
-#include "third_party/skia/include/core/SkData.h"
-#include "third_party/skia/include/core/SkImageInfo.h"
-#include "third_party/skia/include/core/SkM44.h"
-#include "third_party/skia/modules/skcms/skcms.h"
+#include "skia/skcms/skcms.h"
 #include "ui/gfx/display_color_spaces.h"
 #include "ui/gfx/icc_profile.h"
 #include "ui/gfx/skia_color_space_util.h"
@@ -32,14 +29,6 @@
 namespace gfx {
 
 namespace {
-
-// Videos that are from a 10 or 12 bit source, but are stored in a 16-bit
-// format (e.g, PIXEL_FORMAT_P016LE) will report having 16 bits per pixel.
-// Assume they have 10 bits per pixel.
-// https://crbug.com/1381100
-int BitDepthWithWorkaroundApplied(int bit_depth) {
-  return bit_depth == 16 ? 10 : bit_depth;
-}
 
 static bool FloatsEqualWithinTolerance(const float* a,
                                        const float* b,
@@ -135,32 +124,6 @@ ColorSpace::ColorSpace(PrimaryID primaries,
   if (custom_transfer_fn) {
     SetCustomTransferFunction(*custom_transfer_fn, is_hdr);
   }
-}
-
-ColorSpace::ColorSpace(const SkColorSpace& sk_color_space, bool is_hdr)
-    : ColorSpace(PrimaryID::INVALID,
-                 TransferID::INVALID,
-                 MatrixID::RGB,
-                 RangeID::FULL) {
-  skcms_TransferFunction fn;
-  if (sk_color_space.isNumericalTransferFn(&fn)) {
-    transfer_ = TransferID::CUSTOM;
-    SetCustomTransferFunction(fn, is_hdr);
-  } else if (skcms_TransferFunction_isHLGish(&fn)) {
-    transfer_ = TransferID::HLG;
-  } else if (skcms_TransferFunction_isPQish(&fn)) {
-    transfer_ = TransferID::PQ;
-  } else {
-    // Construct an invalid result: Unable to extract necessary parameters
-    return;
-  }
-
-  skcms_Matrix3x3 to_XYZD50;
-  if (!sk_color_space.toXYZD50(&to_XYZD50)) {
-    // Construct an invalid result: Unable to extract necessary parameters
-    return;
-  }
-  SetCustomPrimaries(to_XYZD50);
 }
 
 bool ColorSpace::IsValid() const {
@@ -680,73 +643,6 @@ ColorSpace ColorSpace::GetWithMatrixAndRange(MatrixID matrix,
   return result;
 }
 
-sk_sp<SkColorSpace> ColorSpace::ToSkColorSpace(
-    absl::optional<float> sdr_white_level) const {
-  // Handle only valid, full-range RGB spaces.
-  if (!IsValid() || matrix_ != MatrixID::RGB || range_ != RangeID::FULL) {
-    return nullptr;
-  }
-
-  // Use the named SRGB and linear-SRGB instead of the generic constructors.
-  if (primaries_ == PrimaryID::BT709) {
-    if (transfer_ == TransferID::SRGB) {
-      return SkColorSpace::MakeSRGB();
-    }
-    if (transfer_ == TransferID::LINEAR ||
-        transfer_ == TransferID::LINEAR_HDR) {
-      return SkColorSpace::MakeSRGBLinear();
-    }
-  }
-
-  skcms_TransferFunction transfer_fn = SkNamedTransferFnExt::kSRGB;
-  switch (transfer_) {
-    case TransferID::SRGB:
-      break;
-    case TransferID::LINEAR:
-    case TransferID::LINEAR_HDR:
-      transfer_fn = SkNamedTransferFn::kLinear;
-      break;
-    case TransferID::HLG:
-      transfer_fn = GetHLGSkTransferFunction(
-          sdr_white_level.value_or(kDefaultSDRWhiteLevel));
-      break;
-    case TransferID::PQ:
-      transfer_fn = GetPQSkTransferFunction(
-          sdr_white_level.value_or(kDefaultSDRWhiteLevel));
-      break;
-    default:
-      if (!GetTransferFunction(&transfer_fn, sdr_white_level)) {
-        DLOG(ERROR) << "Failed to get transfer function for SkColorSpace";
-        return nullptr;
-      }
-      break;
-  }
-  skcms_Matrix3x3 gamut = SkNamedGamut::kSRGB;
-  switch (primaries_) {
-    case PrimaryID::BT709:
-      break;
-    case PrimaryID::ADOBE_RGB:
-      gamut = SkNamedGamut::kAdobeRGB;
-      break;
-    case PrimaryID::P3:
-      gamut = SkNamedGamut::kDisplayP3;
-      break;
-    case PrimaryID::BT2020:
-      gamut = SkNamedGamut::kRec2020;
-      break;
-    default:
-      GetPrimaryMatrix(&gamut);
-      break;
-  }
-  sk_sp<SkColorSpace> sk_color_space =
-      SkColorSpace::MakeRGB(transfer_fn, gamut);
-  if (!sk_color_space) {
-    DLOG(ERROR) << "SkColorSpace::MakeRGB failed.";
-  }
-
-  return sk_color_space;
-}
-
 const struct _GLcolorSpace* ColorSpace::AsGLColorSpace() const {
   return reinterpret_cast<const struct _GLcolorSpace*>(this);
 }
@@ -916,12 +812,6 @@ void ColorSpace::GetPrimaryMatrix(skcms_Matrix3x3* to_XYZD50) const {
   }
 }
 
-SkM44 ColorSpace::GetPrimaryMatrix() const {
-  skcms_Matrix3x3 toXYZ_3x3;
-  GetPrimaryMatrix(&toXYZ_3x3);
-  return SkM44FromRowMajor3x3(&toXYZ_3x3.vals[0][0]);
-}
-
 // static
 bool ColorSpace::GetTransferFunction(TransferID transfer,
                                      skcms_TransferFunction* fn) {
@@ -1049,191 +939,6 @@ bool ColorSpace::GetPiecewiseHDRParams(float* sdr_joint,
   *sdr_joint = transfer_params_[0];
   *hdr_level = transfer_params_[1];
   return true;
-}
-
-SkM44 ColorSpace::GetTransferMatrix(int bit_depth) const {
-  bit_depth = BitDepthWithWorkaroundApplied(bit_depth);
-  DCHECK_GE(bit_depth, 8);
-  // If chroma samples are real numbers in the range of −0.5 to 0.5, an offset
-  // of 0.5 is added to get real numbers in the range of 0 to 1. When
-  // represented as an unsigned |bit_depth|-bit integer, this 0.5 offset is
-  // approximated by 1 << (bit_depth - 1). chroma_0_5 is this approximate value
-  // converted to a real number in the range of 0 to 1.
-  //
-  // TODO(wtc): For now chroma_0_5 is only used for YCgCo. It should also be
-  // used for YUV.
-  const float chroma_0_5 =
-      static_cast<float>(1 << (bit_depth - 1)) / ((1 << bit_depth) - 1);
-  float Kr = 0;
-  float Kb = 0;
-  switch (matrix_) {
-    case ColorSpace::MatrixID::RGB:
-    case ColorSpace::MatrixID::INVALID:
-      return SkM44();
-
-    case ColorSpace::MatrixID::BT709:
-      Kr = 0.2126f;
-      Kb = 0.0722f;
-      break;
-
-    case ColorSpace::MatrixID::FCC:
-      Kr = 0.30f;
-      Kb = 0.11f;
-      break;
-
-    case ColorSpace::MatrixID::BT470BG:
-    case ColorSpace::MatrixID::SMPTE170M:
-      Kr = 0.299f;
-      Kb = 0.114f;
-      break;
-
-    case ColorSpace::MatrixID::SMPTE240M:
-      Kr = 0.212f;
-      Kb = 0.087f;
-      break;
-
-    case ColorSpace::MatrixID::YCOCG: {
-      float data[16] = {0.25f,  0.5f, 0.25f,  0.0f,        // Y
-                        -0.25f, 0.5f, -0.25f, chroma_0_5,  // Cg
-                        0.5f,   0.0f, -0.5f,  chroma_0_5,  // Co
-                        0.0f,   0.0f, 0.0f,   1.0f};
-      return SkM44::RowMajor(data);
-    }
-
-    // BT2020_CL is a special case.
-    // Basically we return a matrix that transforms RYB values
-    // to YUV values. (Note that the green component have been replaced
-    // with the luminance.)
-    case ColorSpace::MatrixID::BT2020_CL: {
-      Kr = 0.2627f;
-      Kb = 0.0593f;
-      float data[16] = {1.0f, 0.0f,           0.0f, 0.0f,  // R
-                        Kr,   1.0f - Kr - Kb, Kb,   0.0f,  // Y
-                        0.0f, 0.0f,           1.0f, 0.0f,  // B
-                        0.0f, 0.0f,           0.0f, 1.0f};
-      return SkM44::RowMajor(data);
-    }
-
-    case ColorSpace::MatrixID::BT2020_NCL:
-      Kr = 0.2627f;
-      Kb = 0.0593f;
-      break;
-
-    case ColorSpace::MatrixID::YDZDX: {
-      // clang-format off
-      float data[16] = {
-          0.0f,              1.0f,             0.0f, 0.0f,  // Y
-          0.0f,             -0.5f, 0.986566f / 2.0f, 0.5f,  // DX or DZ
-          0.5f, -0.991902f / 2.0f,             0.0f, 0.5f,  // DZ or DX
-          0.0f,              0.0f,             0.0f, 1.0f,
-      };
-      // clang-format on
-      return SkM44::RowMajor(data);
-    }
-    case ColorSpace::MatrixID::GBR: {
-      float data[16] = {0.0f, 1.0f, 0.0f, 0.0f,  // G
-                        0.0f, 0.0f, 1.0f, 0.0f,  // B
-                        1.0f, 0.0f, 0.0f, 0.0f,  // R
-                        0.0f, 0.0f, 0.0f, 1.0f};
-      return SkM44::RowMajor(data);
-    }
-  }
-  float Kg = 1.0f - Kr - Kb;
-  float u_m = 0.5f / (1.0f - Kb);
-  float v_m = 0.5f / (1.0f - Kr);
-  // clang-format off
-  float data[16] = {
-                     Kr,        Kg,                Kb, 0.0f,  // Y
-              u_m * -Kr, u_m * -Kg, u_m * (1.0f - Kb), 0.5f,  // U
-      v_m * (1.0f - Kr), v_m * -Kg,         v_m * -Kb, 0.5f,  // V
-                   0.0f,      0.0f,              0.0f, 1.0f,
-  };
-  // clang-format on
-  return SkM44::RowMajor(data);
-}
-
-SkM44 ColorSpace::GetRangeAdjustMatrix(int bit_depth) const {
-  bit_depth = BitDepthWithWorkaroundApplied(bit_depth);
-  DCHECK_GE(bit_depth, 8);
-  switch (range_) {
-    case RangeID::FULL:
-    case RangeID::INVALID:
-      return SkM44();
-
-    case RangeID::DERIVED:
-    case RangeID::LIMITED:
-      break;
-  }
-
-  // See ITU-T H.273 (2016), Section 8.3. The following is derived from
-  // Equations 20-31.
-  const int shift = bit_depth - 8;
-  const float a_y = 219 << shift;
-  const float c = (1 << bit_depth) - 1;
-  const float scale_y = c / a_y;
-  switch (matrix_) {
-    case MatrixID::RGB:
-    case MatrixID::GBR:
-    case MatrixID::INVALID:
-    case MatrixID::YCOCG:
-      return SkM44::Scale(scale_y, scale_y, scale_y)
-          .postTranslate(-16.0f / 219.0f, -16.0f / 219.0f, -16.0f / 219.0f);
-
-    case MatrixID::BT709:
-    case MatrixID::FCC:
-    case MatrixID::BT470BG:
-    case MatrixID::SMPTE170M:
-    case MatrixID::SMPTE240M:
-    case MatrixID::BT2020_NCL:
-    case MatrixID::BT2020_CL:
-    case MatrixID::YDZDX: {
-      const float a_uv = 224 << shift;
-      const float scale_uv = c / a_uv;
-      const float translate_uv = (a_uv - c) / (2.0f * a_uv);
-      return SkM44::Scale(scale_y, scale_uv, scale_uv)
-          .postTranslate(-16.0f / 219.0f, translate_uv, translate_uv);
-    }
-  }
-  NOTREACHED();
-  return SkM44();
-}
-
-bool ColorSpace::ToSkYUVColorSpace(int bit_depth, SkYUVColorSpace* out) const {
-  bit_depth = BitDepthWithWorkaroundApplied(bit_depth);
-  switch (matrix_) {
-    case MatrixID::BT709:
-      *out = range_ == RangeID::FULL ? kRec709_Full_SkYUVColorSpace
-                                     : kRec709_Limited_SkYUVColorSpace;
-      return true;
-
-    case MatrixID::BT470BG:
-    case MatrixID::SMPTE170M:
-      *out = range_ == RangeID::FULL ? kJPEG_SkYUVColorSpace
-                                     : kRec601_Limited_SkYUVColorSpace;
-      return true;
-
-    case MatrixID::BT2020_NCL:
-      if (bit_depth == 8) {
-        *out = range_ == RangeID::FULL ? kBT2020_8bit_Full_SkYUVColorSpace
-                                       : kBT2020_8bit_Limited_SkYUVColorSpace;
-        return true;
-      }
-      if (bit_depth == 10) {
-        *out = range_ == RangeID::FULL ? kBT2020_10bit_Full_SkYUVColorSpace
-                                       : kBT2020_10bit_Limited_SkYUVColorSpace;
-        return true;
-      }
-      if (bit_depth == 12) {
-        *out = range_ == RangeID::FULL ? kBT2020_12bit_Full_SkYUVColorSpace
-                                       : kBT2020_12bit_Limited_SkYUVColorSpace;
-        return true;
-      }
-      return false;
-
-    default:
-      break;
-  }
-  return false;
 }
 
 std::ostream& operator<<(std::ostream& out, const ColorSpace& color_space) {

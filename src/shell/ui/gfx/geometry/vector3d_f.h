@@ -17,12 +17,11 @@
 #include <iosfwd>
 #include <string>
 
-#include "base/component_export.h"
 #include "ui/gfx/geometry/vector2d_f.h"
 
 namespace gfx {
 
-class COMPONENT_EXPORT(GEOMETRY) Vector3dF {
+class Vector3dF {
  public:
   constexpr Vector3dF() : x_(0), y_(0), z_(0) {}
   constexpr Vector3dF(float x, float y, float z) : x_(x), y_(y), z_(z) {}
@@ -118,12 +117,10 @@ inline Vector3dF CrossProduct(const Vector3dF& lhs, const Vector3dF& rhs) {
 }
 
 // Return the dot product of two vectors.
-COMPONENT_EXPORT(GEOMETRY)
 float DotProduct(const Vector3dF& lhs, const Vector3dF& rhs);
 
 // Return a vector that is |v| scaled by the given scale factors along each
 // axis.
-COMPONENT_EXPORT(GEOMETRY)
 Vector3dF ScaleVector3d(const Vector3dF& v,
                         float x_scale,
                         float y_scale,
@@ -140,13 +137,11 @@ inline Vector3dF ScaleVector3d(const Vector3dF& v, float scale) {
 }
 
 // Returns the angle between |base| and |other| in degrees.
-COMPONENT_EXPORT(GEOMETRY)
 float AngleBetweenVectorsInDegrees(const gfx::Vector3dF& base,
                                    const gfx::Vector3dF& other);
 
 // Returns the clockwise angle between |base| and |other| where |normal| is the
 // normal of the virtual surface to measure clockwise according to.
-COMPONENT_EXPORT(GEOMETRY)
 float ClockwiseAngleBetweenVectorsInDegrees(const gfx::Vector3dF& base,
                                             const gfx::Vector3dF& other,
                                             const gfx::Vector3dF& normal);
