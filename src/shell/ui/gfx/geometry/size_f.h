@@ -15,7 +15,6 @@
 #include <string>
 #include <utility>
 
-#include "base/component_export.h"
 #include "base/gtest_prod_util.h"
 #include "build/build_config.h"
 #include "ui/gfx/geometry/size.h"
@@ -31,7 +30,7 @@ FORWARD_DECLARE_TEST(SizeTest, ClampsToZero);
 FORWARD_DECLARE_TEST(SizeTest, ConsistentClamping);
 
 // A floating version of gfx::Size.
-class COMPONENT_EXPORT(GEOMETRY) SizeF {
+class SizeF {
  public:
   constexpr SizeF() : width_(0.f), height_(0.f) {}
   constexpr SizeF(float width, float height)
@@ -129,7 +128,6 @@ inline SizeF operator-(const SizeF& lhs, const SizeF& rhs) {
   return SizeF(lhs.width() - rhs.width(), lhs.height() - rhs.height());
 }
 
-COMPONENT_EXPORT(GEOMETRY)
 SizeF ScaleSize(const SizeF& p, float x_scale, float y_scale);
 
 inline SizeF ScaleSize(const SizeF& p, float scale) {

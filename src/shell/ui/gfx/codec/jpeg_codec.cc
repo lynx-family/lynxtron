@@ -10,13 +10,14 @@
 
 #include <setjmp.h>
 
+#include <algorithm>
 #include <memory>
 #include <ostream>
+#include <vector>
 
 #include "base/notreached.h"
-#include "third_party/skia/include/core/SkBitmap.h"
-#include "third_party/skia/include/core/SkColorPriv.h"
-#include "ui/gfx/codec/vector_wstream.h"
+#include "skia/core/sk_bitmap.h"
+#include "skia/core/sk_color.h"
 
 extern "C" {
 #if defined(USE_SYSTEM_LIBJPEG)
@@ -51,34 +52,107 @@ void ErrorExit(jpeg_common_struct* cinfo) {
 
 // Encoder ---------------------------------------------------------------------
 
-bool JPEGCodec::Encode(const SkPixmap& input,
-                       int quality,
-                       SkJpegEncoder::Downsample downsample,
-                       std::vector<unsigned char>* output) {
-  output->clear();
-  VectorWStream dst(output);
+namespace {
 
-  SkJpegEncoder::Options options;
-  options.fQuality = quality;
-  options.fDownsample = downsample;
-  return SkJpegEncoder::Encode(&dst, input, options);
+struct JpegEncoderDestMgr {
+  jpeg_destination_mgr pub;
+  std::vector<unsigned char>* output;
+  unsigned char buffer[4096];
+};
+
+void InitDestination(j_compress_ptr cinfo) {
+  auto* dest = reinterpret_cast<JpegEncoderDestMgr*>(cinfo->dest);
+  dest->pub.next_output_byte = dest->buffer;
+  dest->pub.free_in_buffer = sizeof(dest->buffer);
 }
 
-bool JPEGCodec::Encode(const SkPixmap& input,
-                       int quality,
-                       std::vector<unsigned char>* output) {
-  return Encode(input, quality, SkJpegEncoder::Downsample::k420, output);
+boolean EmptyOutputBuffer(j_compress_ptr cinfo) {
+  auto* dest = reinterpret_cast<JpegEncoderDestMgr*>(cinfo->dest);
+  dest->output->insert(dest->output->end(), dest->buffer,
+                       dest->buffer + sizeof(dest->buffer));
+  dest->pub.next_output_byte = dest->buffer;
+  dest->pub.free_in_buffer = sizeof(dest->buffer);
+  return TRUE;
 }
+
+void TermDestination(j_compress_ptr cinfo) {
+  auto* dest = reinterpret_cast<JpegEncoderDestMgr*>(cinfo->dest);
+  size_t datacount = sizeof(dest->buffer) - dest->pub.free_in_buffer;
+  if (datacount > 0) {
+    dest->output->insert(dest->output->end(), dest->buffer,
+                         dest->buffer + datacount);
+  }
+}
+
+struct JpegCompressStructDeleter {
+  void operator()(jpeg_compress_struct* ptr) {
+    jpeg_destroy_compress(ptr);
+    delete ptr;
+  }
+};
+
+}  // namespace
 
 bool JPEGCodec::Encode(const SkBitmap& src,
                        int quality,
                        std::vector<unsigned char>* output) {
-  SkPixmap pixmap;
-  if (!src.peekPixels(&pixmap)) {
+  if (src.isNull() || src.empty() || !src.getPixels() || !output) {
     return false;
   }
 
-  return JPEGCodec::Encode(pixmap, quality, output);
+  J_COLOR_SPACE in_color_space;
+  if (src.colorType() == kBGRA_8888_SkColorType) {
+    in_color_space = JCS_EXT_BGRX;
+  } else if (src.colorType() == kRGBA_8888_SkColorType) {
+    in_color_space = JCS_EXT_RGBX;
+  } else {
+    return false;
+  }
+
+  output->clear();
+
+  // Declare errmgr and dest before cinfo so ~unique_ptr calls
+  // jpeg_destroy_compress(cinfo) while cinfo->err and cinfo->dest remain valid.
+  CoderErrorMgr errmgr;
+  JpegEncoderDestMgr dest;
+  dest.pub.init_destination = InitDestination;
+  dest.pub.empty_output_buffer = EmptyOutputBuffer;
+  dest.pub.term_destination = TermDestination;
+  dest.output = output;
+
+  std::unique_ptr<jpeg_compress_struct, JpegCompressStructDeleter> cinfo(
+      new jpeg_compress_struct);
+  cinfo->err = jpeg_std_error(&errmgr.pub);
+  errmgr.pub.error_exit = ErrorExit;
+  if (setjmp(errmgr.setjmp_buffer)) {
+    cinfo.reset();
+    output->clear();
+    return false;
+  }
+
+  jpeg_create_compress(cinfo.get());
+  cinfo->dest = &dest.pub;
+
+  cinfo->image_width = static_cast<JDIMENSION>(src.width());
+  cinfo->image_height = static_cast<JDIMENSION>(src.height());
+  cinfo->input_components = 4;
+  cinfo->in_color_space = in_color_space;
+
+  jpeg_set_defaults(cinfo.get());
+  jpeg_set_quality(cinfo.get(), std::clamp(quality, 0, 100), TRUE);
+
+  jpeg_start_compress(cinfo.get(), TRUE);
+
+  const auto* pixels = static_cast<const unsigned char*>(src.getPixels());
+  const size_t row_bytes = src.rowBytes();
+  for (int y = 0; y < src.height(); ++y) {
+    JSAMPROW row_ptr =
+        const_cast<JSAMPROW>(pixels + static_cast<size_t>(y) * row_bytes);
+    jpeg_write_scanlines(cinfo.get(), &row_ptr, 1);
+  }
+
+  jpeg_finish_compress(cinfo.get());
+  return true;
 }
 
 // Decoder --------------------------------------------------------------------

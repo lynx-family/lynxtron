@@ -12,7 +12,6 @@
 #include <memory>
 #include <vector>
 
-#include "base/component_export.h"
 #include "base/gtest_prod_util.h"
 #include "base/memory/scoped_refptr.h"
 
@@ -44,7 +43,7 @@ class TestOnThread;
 // potentially many different densities for high-DPI displays.
 //
 // ImageSkia is cheap to copy and intentionally supports copy semantics.
-class COMPONENT_EXPORT(GFX) ImageSkia {
+class ImageSkia {
  public:
   typedef std::vector<ImageSkiaRep> ImageSkiaReps;
 

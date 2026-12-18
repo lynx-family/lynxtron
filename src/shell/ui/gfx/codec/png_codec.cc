@@ -10,17 +10,17 @@
 
 #include <stdint.h>
 
+#include <cstring>
+
 #include "base/logging.h"
 #include "base/memory/raw_ptr.h"
 #include "base/notreached.h"
+#include "base/numerics/checked_math.h"
 #include "base/strings/string_util.h"
+#include "skia/core/sk_bitmap.h"
+#include "skia/core/sk_color.h"
 #include "third_party/libpng/png.h"
-#include "third_party/skia/include/core/SkBitmap.h"
-#include "third_party/skia/include/core/SkColorPriv.h"
-#include "third_party/skia/include/core/SkUnPreMultiply.h"
-#include "third_party/skia/include/encode/SkPngEncoder.h"
 #include "third_party/zlib/zlib.h"
-#include "ui/gfx/codec/vector_wstream.h"
 #include "ui/gfx/geometry/size.h"
 
 namespace gfx {
@@ -418,64 +418,165 @@ bool PNGCodec::Decode(const unsigned char* input,
 
 namespace {
 
-void AddComments(SkPngEncoder::Options& options,
-                 const std::vector<PNGCodec::Comment>& comments) {
-  std::vector<const char*> comment_pointers;
-  std::vector<size_t> comment_sizes;
-  for (const auto& comment : comments) {
-    comment_pointers.push_back(comment.key.c_str());
-    comment_pointers.push_back(comment.text.c_str());
-    comment_sizes.push_back(comment.key.length() + 1);
-    comment_sizes.push_back(comment.text.length() + 1);
-  }
-  options.fComments = SkDataTable::MakeCopyArrays(
-      (void const* const*)comment_pointers.data(), comment_sizes.data(),
-      static_cast<int>(comment_pointers.size()));
+void PngWriteCallback(png_structp png_ptr, png_bytep data, png_size_t length) {
+  auto* output =
+      static_cast<std::vector<unsigned char>*>(png_get_io_ptr(png_ptr));
+  output->insert(output->end(), data, data + length);
 }
 
-bool EncodeSkPixmap(const SkPixmap& src,
-                    const std::vector<PNGCodec::Comment>& comments,
-                    std::vector<unsigned char>* output,
-                    int zlib_level,
-                    bool disable_filters) {
+void PngFlushCallback(png_structp png_ptr) {}
+
+void LogLibPNGEncodeError(png_structp png_ptr, png_const_charp error_msg) {
+  DLOG(ERROR) << "libpng encode error: " << error_msg;
+  longjmp(png_jmpbuf(png_ptr), 1);
+}
+
+void LogLibPNGEncodeWarning(png_structp png_ptr, png_const_charp warning_msg) {
+  DLOG(WARNING) << "libpng encode warning: " << warning_msg;
+}
+
+bool EncodeRawPixels(const unsigned char* input,
+                     int width,
+                     int height,
+                     size_t row_byte_width,
+                     PNGCodec::ColorFormat format,
+                     bool is_opaque,
+                     bool is_premul,
+                     bool is_gray8,
+                     bool discard_transparency,
+                     const std::vector<PNGCodec::Comment>& comments,
+                     std::vector<unsigned char>* output,
+                     int zlib_level,
+                     bool disable_filters) {
+  if (!input || width <= 0 || height <= 0 || !output) {
+    return false;
+  }
+
+  const size_t src_bpp = is_gray8 ? 1u : 4u;
+  size_t min_row_bytes = 0;
+  if (!base::CheckMul(static_cast<size_t>(width), src_bpp)
+           .AssignIfValid(&min_row_bytes) ||
+      row_byte_width < min_row_bytes) {
+    return false;
+  }
+
+  int png_color_type = PNG_COLOR_TYPE_RGBA;
+  if (is_gray8) {
+    png_color_type = PNG_COLOR_TYPE_GRAY;
+  } else if (discard_transparency || is_opaque) {
+    png_color_type = PNG_COLOR_TYPE_RGB;
+  }
+
+  const size_t dst_channels = (png_color_type == PNG_COLOR_TYPE_RGB) ? 3u : 4u;
+  size_t dst_row_bytes = 0;
+  if (!is_gray8 && !base::CheckMul(static_cast<size_t>(width), dst_channels)
+                        .AssignIfValid(&dst_row_bytes)) {
+    return false;
+  }
+
+  // Construct all C++ objects with non-trivial destructors before setjmp() so
+  // a libpng longjmp() never bypasses their destructors.
   output->clear();
-  VectorWStream dst(output);
-
-  SkPngEncoder::Options options;
-  AddComments(options, comments);
-  options.fZLibLevel = zlib_level;
-  if (disable_filters) {
-    options.fFilterFlags = SkPngEncoder::FilterFlag::kNone;
-  }
-  return SkPngEncoder::Encode(&dst, src, options);
-}
-
-bool EncodeSkPixmap(const SkPixmap& src,
-                    bool discard_transparency,
-                    const std::vector<PNGCodec::Comment>& comments,
-                    std::vector<unsigned char>* output,
-                    int zlib_level,
-                    bool disable_filters) {
-  if (discard_transparency) {
-    SkImageInfo opaque_info = src.info().makeAlphaType(kOpaque_SkAlphaType);
-    SkBitmap copy;
-    if (!copy.tryAllocPixels(opaque_info)) {
-      return false;
+  std::vector<png_text> text_chunks;
+  if (!comments.empty()) {
+    text_chunks.reserve(comments.size());
+    for (const auto& comment : comments) {
+      png_text text = {};
+      text.compression = PNG_TEXT_COMPRESSION_NONE;
+      text.key = const_cast<char*>(comment.key.c_str());
+      text.text = const_cast<char*>(comment.text.c_str());
+      text.text_length = comment.text.size();
+      text_chunks.push_back(text);
     }
-    SkPixmap opaque_pixmap;
-    bool success = copy.peekPixels(&opaque_pixmap);
-    DCHECK(success);
-    // The following step does the unpremul as we set the dst alpha type to be
-    // kUnpremul_SkAlphaType. Later, because opaque_pixmap has
-    // kOpaque_SkAlphaType, we'll discard the transparency as required.
-    success =
-        src.readPixels(opaque_info.makeAlphaType(kUnpremul_SkAlphaType),
-                       opaque_pixmap.writable_addr(), opaque_pixmap.rowBytes());
-    DCHECK(success);
-    return EncodeSkPixmap(opaque_pixmap, comments, output, zlib_level,
-                          disable_filters);
   }
-  return EncodeSkPixmap(src, comments, output, zlib_level, disable_filters);
+  std::vector<unsigned char> row_buf(is_gray8 ? 0u : dst_row_bytes);
+
+  PngWriteStructInfo si;
+  si.png_ptr_ =
+      png_create_write_struct(PNG_LIBPNG_VER_STRING, nullptr,
+                              LogLibPNGEncodeError, LogLibPNGEncodeWarning);
+  if (!si.png_ptr_) {
+    return false;
+  }
+  si.info_ptr_ = png_create_info_struct(si.png_ptr_);
+  if (!si.info_ptr_) {
+    return false;
+  }
+
+  if (setjmp(png_jmpbuf(si.png_ptr_))) {
+    output->clear();
+    return false;
+  }
+
+  png_set_write_fn(si.png_ptr_, output, PngWriteCallback, PngFlushCallback);
+  png_set_compression_level(si.png_ptr_, zlib_level);
+  if (disable_filters) {
+    png_set_filter(si.png_ptr_, 0, PNG_FILTER_NONE);
+  }
+
+  png_set_IHDR(si.png_ptr_, si.info_ptr_, static_cast<png_uint_32>(width),
+               static_cast<png_uint_32>(height), 8, png_color_type,
+               PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_DEFAULT,
+               PNG_FILTER_TYPE_DEFAULT);
+
+  if (!text_chunks.empty()) {
+    png_set_text(si.png_ptr_, si.info_ptr_, text_chunks.data(),
+                 static_cast<int>(text_chunks.size()));
+  }
+
+  png_write_info(si.png_ptr_, si.info_ptr_);
+
+  if (is_gray8) {
+    for (int y = 0; y < height; ++y) {
+      png_bytep row = const_cast<png_bytep>(input + static_cast<size_t>(y) *
+                                                        row_byte_width);
+      png_write_row(si.png_ptr_, row);
+    }
+  } else {
+    const bool src_is_bgra =
+        (format == PNGCodec::FORMAT_BGRA) ||
+        (format == PNGCodec::FORMAT_SkBitmap && SK_B32_SHIFT == 0);
+
+    for (int y = 0; y < height; ++y) {
+      const unsigned char* src =
+          input + static_cast<size_t>(y) * row_byte_width;
+      unsigned char* dst = row_buf.data();
+      for (int x = 0; x < width; ++x) {
+        unsigned char r, g, b, a;
+        if (format == PNGCodec::FORMAT_SkBitmap && is_premul) {
+          uint32_t pm_pixel;
+          std::memcpy(&pm_pixel, src + static_cast<size_t>(x) * 4u,
+                      sizeof(pm_pixel));
+          SkColor unpremul = SkUnPreMultiply::PMColorToColor(pm_pixel);
+          r = static_cast<unsigned char>(SkColorGetR(unpremul));
+          g = static_cast<unsigned char>(SkColorGetG(unpremul));
+          b = static_cast<unsigned char>(SkColorGetB(unpremul));
+          a = static_cast<unsigned char>(SkColorGetA(unpremul));
+        } else if (src_is_bgra) {
+          b = src[static_cast<size_t>(x) * 4u + 0];
+          g = src[static_cast<size_t>(x) * 4u + 1];
+          r = src[static_cast<size_t>(x) * 4u + 2];
+          a = src[static_cast<size_t>(x) * 4u + 3];
+        } else {
+          r = src[static_cast<size_t>(x) * 4u + 0];
+          g = src[static_cast<size_t>(x) * 4u + 1];
+          b = src[static_cast<size_t>(x) * 4u + 2];
+          a = src[static_cast<size_t>(x) * 4u + 3];
+        }
+        dst[0] = r;
+        dst[1] = g;
+        dst[2] = b;
+        if (dst_channels == 4u) {
+          dst[3] = a;
+        }
+        dst += dst_channels;
+      }
+      png_write_row(si.png_ptr_, row_buf.data());
+    }
+  }
+
+  png_write_end(si.png_ptr_, si.info_ptr_);
+  return true;
 }
 
 bool EncodeSkBitmap(const SkBitmap& input,
@@ -483,13 +584,38 @@ bool EncodeSkBitmap(const SkBitmap& input,
                     std::vector<unsigned char>* output,
                     int zlib_level,
                     bool disable_filters) {
-  SkPixmap src;
-  if (!input.peekPixels(&src)) {
+  if (input.isNull() || input.empty() || !input.getPixels()) {
     return false;
   }
-  return EncodeSkPixmap(src, discard_transparency,
-                        std::vector<PNGCodec::Comment>(), output, zlib_level,
-                        disable_filters);
+  PNGCodec::ColorFormat format = PNGCodec::FORMAT_SkBitmap;
+  bool is_gray8 = false;
+  switch (input.colorType()) {
+    case kN32_SkColorType:
+      format = PNGCodec::FORMAT_SkBitmap;
+      break;
+#if SK_B32_SHIFT == 0
+    case kRGBA_8888_SkColorType:
+      format = PNGCodec::FORMAT_RGBA;
+      break;
+#else
+    case kBGRA_8888_SkColorType:
+      format = PNGCodec::FORMAT_BGRA;
+      break;
+#endif
+    case kGray_8_SkColorType:
+    case kAlpha_8_SkColorType:
+      is_gray8 = true;
+      break;
+    default:
+      return false;
+  }
+  const bool is_opaque = (input.alphaType() == kOpaque_SkAlphaType);
+  const bool is_premul = (input.alphaType() == kPremul_SkAlphaType);
+  return EncodeRawPixels(static_cast<const unsigned char*>(input.getPixels()),
+                         input.width(), input.height(), input.rowBytes(),
+                         format, is_opaque, is_premul, is_gray8,
+                         discard_transparency, std::vector<PNGCodec::Comment>(),
+                         output, zlib_level, disable_filters);
 }
 
 }  // namespace
@@ -502,26 +628,16 @@ bool PNGCodec::Encode(const unsigned char* input,
                       bool discard_transparency,
                       const std::vector<Comment>& comments,
                       std::vector<unsigned char>* output) {
-  // Initialization required for Windows although the switch covers all cases.
-  SkColorType colorType = kN32_SkColorType;
-  switch (format) {
-    case FORMAT_RGBA:
-      colorType = kRGBA_8888_SkColorType;
-      break;
-    case FORMAT_BGRA:
-      colorType = kBGRA_8888_SkColorType;
-      break;
-    case FORMAT_SkBitmap:
-      colorType = kN32_SkColorType;
-      break;
+  if (row_byte_width <= 0) {
+    return false;
   }
-  auto alphaType =
-      format == FORMAT_SkBitmap ? kPremul_SkAlphaType : kUnpremul_SkAlphaType;
-  SkImageInfo info =
-      SkImageInfo::Make(size.width(), size.height(), colorType, alphaType);
-  SkPixmap src(info, input, row_byte_width);
-  return EncodeSkPixmap(src, discard_transparency, comments, output,
-                        DEFAULT_ZLIB_COMPRESSION, /* disable_filters= */ false);
+  const bool is_premul = (format == FORMAT_SkBitmap);
+  return EncodeRawPixels(input, size.width(), size.height(),
+                         static_cast<size_t>(row_byte_width), format,
+                         /*is_opaque=*/false, is_premul,
+                         /*is_gray8=*/false, discard_transparency, comments,
+                         output, DEFAULT_ZLIB_COMPRESSION,
+                         /*disable_filters=*/false);
 }
 
 // static
@@ -536,12 +652,15 @@ bool PNGCodec::EncodeBGRASkBitmap(const SkBitmap& input,
 bool PNGCodec::EncodeA8SkBitmap(const SkBitmap& input,
                                 std::vector<unsigned char>* output) {
   DCHECK_EQ(input.colorType(), kAlpha_8_SkColorType);
-  auto info = input.info()
-                  .makeColorType(kGray_8_SkColorType)
-                  .makeAlphaType(kOpaque_SkAlphaType);
-  SkPixmap src(info, input.getAddr(0, 0), input.rowBytes());
-  return EncodeSkPixmap(src, std::vector<PNGCodec::Comment>(), output,
-                        DEFAULT_ZLIB_COMPRESSION, /* disable_filters= */ false);
+  if (input.isNull() || input.empty() || !input.getPixels()) {
+    return false;
+  }
+  return EncodeRawPixels(
+      static_cast<const unsigned char*>(input.getPixels()), input.width(),
+      input.height(), static_cast<int>(input.rowBytes()), FORMAT_SkBitmap,
+      /*is_opaque=*/true, /*is_premul=*/false,
+      /*is_gray8=*/true, /*discard_transparency=*/false, std::vector<Comment>(),
+      output, DEFAULT_ZLIB_COMPRESSION, /*disable_filters=*/false);
 }
 
 // static
