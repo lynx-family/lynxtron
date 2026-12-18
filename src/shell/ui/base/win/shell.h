@@ -11,7 +11,6 @@
 
 #include <string>
 
-#include "base/component_export.h"
 #include "base/win/windows_types.h"
 
 namespace base {
@@ -24,7 +23,6 @@ namespace ui::win {
 // |full_path| does not refer to a folder.
 //
 // Note: Must be called on a thread that allows blocking.
-COMPONENT_EXPORT(UI_BASE)
 bool OpenFolderViaShell(const base::FilePath& full_path);
 
 // Invokes the default verb on the file specified by |full_path| via the Windows
@@ -36,25 +34,24 @@ bool OpenFolderViaShell(const base::FilePath& full_path);
 // |true| on success.
 //
 // Note: Must be called on a thread that allows blocking.
-COMPONENT_EXPORT(UI_BASE)
 bool OpenFileViaShell(const base::FilePath& full_path);
 
 // Disables the ability of the specified window to be pinned to the taskbar or
 // the Start menu. This will remove "Pin this program to taskbar" from the
 // taskbar menu of the specified window.
-COMPONENT_EXPORT(UI_BASE) bool PreventWindowFromPinning(HWND hwnd);
+bool PreventWindowFromPinning(HWND hwnd);
 
 // Clears the Window Property Store on an HWND.
-COMPONENT_EXPORT(UI_BASE) void ClearWindowPropertyStore(HWND hwnd);
+void ClearWindowPropertyStore(HWND hwnd);
 
 // Returns true if dwm composition is available and turned on on the current
 // platform.
 // This method supports a command-line override for testing.
-COMPONENT_EXPORT(UI_BASE) bool IsAeroGlassEnabled();
+bool IsAeroGlassEnabled();
 
 // Returns true if dwm composition is available and turned on on the current
 // platform.
-COMPONENT_EXPORT(UI_BASE) bool IsDwmCompositionEnabled();
+bool IsDwmCompositionEnabled();
 
 }  // namespace ui::win
 

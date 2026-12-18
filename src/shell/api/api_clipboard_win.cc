@@ -19,7 +19,7 @@
 #include "shell/ui/gfx/image/image_skia.h"
 #include "shell/ui/gfx/image/image_skia_rep.h"
 #include "shell/ui/skia/ext/skia_utils_win.h"
-#include "third_party/skia/include/core/SkBitmap.h"
+#include "skia/core/sk_bitmap.h"
 
 namespace lynxtron::api::clipboard {
 

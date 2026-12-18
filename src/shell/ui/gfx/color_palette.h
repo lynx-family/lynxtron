@@ -9,7 +9,7 @@
 #ifndef LYNXTRON_SHELL_UI_GFX_COLOR_PALETTE_H_
 #define LYNXTRON_SHELL_UI_GFX_COLOR_PALETTE_H_
 
-#include "third_party/skia/include/core/SkColor.h"
+#include "skia/core/sk_color.h"
 
 namespace gfx {
 

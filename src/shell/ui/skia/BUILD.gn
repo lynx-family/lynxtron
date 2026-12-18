@@ -2,6 +2,10 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
+# Copyright 2026 The Lynxtron Authors. All rights reserved.
+# Licensed under the Apache License Version 2.0 that can be found in the
+# LICENSE file in the root directory of this source tree.
+
 import("//build/buildflag_header.gni")
 import("//build/config/compiler/compiler.gni")
 import("//build/config/features.gni")
@@ -9,29 +13,53 @@ import("//build/config/features.gni")
 config("skia_ext_config") {
   include_dirs = [ ".." ]
 }
-component("skia_ext") {
+
+source_set("skcms") {
+  public = [ "skcms/skcms.h" ]
+  sources = [
+    "skcms/skcms.cc",
+    "skcms/skcms_internal.h",
+    "skcms/src/Transform_inl.h",
+  ]
+  if (is_clang) {
+    cflags_cc = [
+      "-Wno-unused-function",
+      "-Wno-sign-compare",
+    ]
+  }
+}
+
+source_set("skia_ext") {
   public_configs = [ ":skia_ext_config" ]
   public_deps = [
+    ":skcms",
     "//base",
-    "//third_party/skia",
   ]
   public = [
+    "core/sk_bitmap.h",
+    "core/sk_color.h",
+    "core/sk_color_space.h",
+    "core/sk_types.h",
     "ext/convolver.h",
     "ext/image_operations.h",
     "ext/skcolorspace_primaries.h",
+    "ext/skcolorspace_trfn.h",
   ]
   sources = [
+    "core/sk_bitmap.cc",
+    "core/sk_color_space.cc",
     "ext/convolver.cc",
     "ext/image_operations.cc",
     "ext/skcolorspace_primaries.cc",
   ]
-  if (!is_linux) {
-    sources += [ "ext/SkMemory_new_handler.cpp" ]
-  }
 
   if (is_mac) {
     public += [ "ext/skia_utils_mac.h" ]
     sources += [ "ext/skia_utils_mac.mm" ]
+    frameworks = [
+      "AppKit.framework",
+      "CoreGraphics.framework",
+    ]
   }
 
   if (is_win) {

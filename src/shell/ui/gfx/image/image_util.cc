@@ -15,10 +15,9 @@
 #include <optional>
 
 #include "build/build_config.h"
+#include "skia/core/sk_bitmap.h"
 #include "skia/ext/image_operations.h"
-#include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/gfx/codec/jpeg_codec.h"
-#include "ui/gfx/codec/webp_codec.h"
 #include "ui/gfx/image/image.h"
 #include "ui/gfx/image/image_skia.h"
 #include "ui/gfx/image/image_skia_rep.h"
@@ -113,16 +112,6 @@ std::optional<std::vector<uint8_t>> JPEG1xEncodedDataFromSkiaRepresentation(
     return output;
   }
   return std::nullopt;
-}
-
-std::optional<std::vector<uint8_t>> WebpEncodedDataFromImage(const Image& image,
-                                                             int quality) {
-  const SkBitmap bitmap = image.AsBitmap();
-  std::vector<uint8_t> output;
-  if (!gfx::WebpCodec::Encode(bitmap, quality, &output)) {
-    return std::nullopt;
-  }
-  return output;
 }
 
 Image ResizedImage(const Image& image, const gfx::Size& size) {

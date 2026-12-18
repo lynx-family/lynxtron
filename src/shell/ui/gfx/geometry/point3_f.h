@@ -12,14 +12,13 @@
 #include <iosfwd>
 #include <string>
 
-#include "base/component_export.h"
 #include "ui/gfx/geometry/point_f.h"
 #include "ui/gfx/geometry/vector3d_f.h"
 
 namespace gfx {
 
 // A point has an x, y and z coordinate.
-class COMPONENT_EXPORT(GEOMETRY) Point3F {
+class Point3F {
  public:
   constexpr Point3F() : x_(0), y_(0), z_(0) {}
   constexpr Point3F(float x, float y, float z) : x_(x), y_(y), z_(z) {}
@@ -89,17 +88,14 @@ class COMPONENT_EXPORT(GEOMETRY) Point3F {
 };
 
 // Add a vector to a point, producing a new point offset by the vector.
-COMPONENT_EXPORT(GEOMETRY)
 Point3F operator+(const Point3F& lhs, const Vector3dF& rhs);
 
 // Subtract a vector from a point, producing a new point offset by the vector's
 // inverse.
-COMPONENT_EXPORT(GEOMETRY)
 Point3F operator-(const Point3F& lhs, const Vector3dF& rhs);
 
 // Subtract one point from another, producing a vector that represents the
 // distances between the two points along each axis.
-COMPONENT_EXPORT(GEOMETRY)
 Vector3dF operator-(const Point3F& lhs, const Point3F& rhs);
 
 inline Point3F PointAtOffsetFromOrigin(const Vector3dF& offset) {

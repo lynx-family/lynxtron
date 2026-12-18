@@ -496,6 +496,11 @@ source_set("lynxtron_lib") {
 
   deps += lynxtron_resource_fetcher_deps
 
+  if (is_mac || is_linux) {
+    # Keep third-party Skia out of the framework and executable link graphs.
+    assert_no_deps = [ "//third_party/skia/*" ]
+  }
+
   include_dirs = [
     ".",
     "$root_gen_dir/lynxtron",
@@ -823,10 +828,7 @@ source_set("lynxtron_lib") {
       # "shell/ui/gfx:gfx_skia",
     ]
   }
-  deps += [
-    "shell/ui",
-    "//third_party/skia",
-  ]
+  deps += [ "shell/ui" ]
 
   if (enable_lynxtron_testbench_replay) {
     deps += [ ":lynxtron_testbench_replay" ]
