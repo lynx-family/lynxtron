@@ -13,8 +13,8 @@
 #include <algorithm>
 
 #include "build/build_config.h"
+#include "skia/core/sk_types.h"
 #include "skia/ext/convolver.h"
-#include "third_party/skia/include/core/SkTypes.h"
 
 namespace skia {
 

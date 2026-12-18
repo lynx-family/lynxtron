@@ -19,14 +19,12 @@
 #include <string>
 #include <utility>
 
-#include "base/component_export.h"
-
 namespace perfetto {
 class TracedValue;
 }
 namespace gfx {
 
-class COMPONENT_EXPORT(GEOMETRY) Vector2dF {
+class Vector2dF {
  public:
   constexpr Vector2dF() : x_(0), y_(0) {}
   constexpr Vector2dF(float x, float y) : x_(x), y_(y) {}
@@ -119,16 +117,13 @@ inline Vector2dF operator-(const Vector2dF& lhs, const Vector2dF& rhs) {
 }
 
 // Return the cross product of two vectors, i.e. the determinant.
-COMPONENT_EXPORT(GEOMETRY)
 double CrossProduct(const Vector2dF& lhs, const Vector2dF& rhs);
 
 // Return the dot product of two vectors.
-COMPONENT_EXPORT(GEOMETRY)
 double DotProduct(const Vector2dF& lhs, const Vector2dF& rhs);
 
 // Return a vector that is |v| scaled by the given scale factors along each
 // axis.
-COMPONENT_EXPORT(GEOMETRY)
 Vector2dF ScaleVector2d(const Vector2dF& v, float x_scale, float y_scale);
 
 // Return a vector that is |v| scaled by the given scale factor.

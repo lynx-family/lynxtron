@@ -9,7 +9,7 @@
 #include "ui/gfx/color_space_win.h"
 
 #include "base/logging.h"
-#include "third_party/skia/modules/skcms/skcms.h"
+#include "skia/skcms/skcms.h"
 
 namespace gfx {
 
