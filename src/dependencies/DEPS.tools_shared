@@ -205,7 +205,8 @@ deps = {
         "type": "http",
         "url": "https://registry.npmjs.org/pnpm/-/pnpm-7.33.6.tgz",
         "sha256": "f0c52b41f8128da92160f6826b53a105aad31c6c7cdc00b907fde507c5ca09b5",
-        "ignore_in_git": True
+        "ignore_in_git": True,
+        "require": ["../buildtools"]
     },
     # prepare pnpm / pnpx shim that invokes the already-downloaded pnpm.cjs
     # with the project-bundled node, avoiding corepack's network fetch.
