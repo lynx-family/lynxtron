@@ -9,20 +9,18 @@
 #ifndef LYNXTRON_SHELL_UI_GFX_GEOMETRY_INSETS_CONVERSIONS_H_
 #define LYNXTRON_SHELL_UI_GFX_GEOMETRY_INSETS_CONVERSIONS_H_
 
-#include "base/component_export.h"
-
 namespace gfx {
 class Insets;
 class InsetsF;
 
 // Returns an Insets with each component from the input InsetsF floored.
-COMPONENT_EXPORT(GEOMETRY) Insets ToFlooredInsets(const InsetsF& insets);
+Insets ToFlooredInsets(const InsetsF& insets);
 
 // Returns an Insets with each component from the input InsetsF ceiled.
-COMPONENT_EXPORT(GEOMETRY) Insets ToCeiledInsets(const InsetsF& insets);
+Insets ToCeiledInsets(const InsetsF& insets);
 
 // Returns a Point with each component from the input PointF rounded.
-COMPONENT_EXPORT(GEOMETRY) Insets ToRoundedInsets(const InsetsF& insets);
+Insets ToRoundedInsets(const InsetsF& insets);
 
 }  // namespace gfx
 

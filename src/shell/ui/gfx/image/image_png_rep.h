@@ -9,7 +9,6 @@
 #ifndef LYNXTRON_SHELL_UI_GFX_IMAGE_IMAGE_PNG_REP_H_
 #define LYNXTRON_SHELL_UI_GFX_IMAGE_IMAGE_PNG_REP_H_
 
-#include "base/component_export.h"
 #include "base/memory/ref_counted_memory.h"
 
 namespace gfx {
@@ -17,7 +16,7 @@ class Size;
 
 // An ImagePNGRep represents a bitmap's png encoded data and the scale factor it
 // was intended for.
-struct COMPONENT_EXPORT(GFX) ImagePNGRep {
+struct ImagePNGRep {
  public:
   ImagePNGRep();
   ImagePNGRep(const scoped_refptr<base::RefCountedMemory>& data,

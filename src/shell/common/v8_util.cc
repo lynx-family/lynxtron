@@ -17,7 +17,7 @@
 #include "gin/converter.h"
 #include "shell/api/api_native_image.h"
 #include "shell/common/gin_helper/handle.h"
-#include "third_party/skia/include/core/SkBitmap.h"
+#include "skia/core/sk_bitmap.h"
 #include "ui/gfx/codec/png_codec.h"
 #include "ui/gfx/image/image_skia.h"
 #include "ui/gfx/image/image_skia_rep.h"

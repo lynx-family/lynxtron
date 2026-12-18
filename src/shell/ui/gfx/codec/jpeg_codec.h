@@ -14,19 +14,13 @@
 #include <memory>
 #include <vector>
 
-#include "third_party/skia/include/core/SkImageInfo.h"
-#include "third_party/skia/include/core/SkPixmap.h"
-#include "third_party/skia/include/encode/SkJpegEncoder.h"
 #include "ui/gfx/codec/codec_export.h"
 
 class SkBitmap;
 
 namespace gfx {
 
-// Interface for encoding/decoding JPEG data. This is a wrapper around libjpeg,
-// which has an inconvenient interface for callers. This is only used for UI
-// elements, WebKit has its own more complicated JPEG decoder which handles,
-// among other things, partially downloaded data.
+// Interface for encoding/decoding JPEG data using libjpeg-turbo.
 class CODEC_EXPORT JPEGCodec {
  public:
   enum ColorFormat {
@@ -37,40 +31,12 @@ class CODEC_EXPORT JPEGCodec {
     // This is the default Windows DIB order.
     FORMAT_BGRA,
 
-    // 4 bytes per pixel, it can be either RGBA or BGRA. It depends on the bit
-    // order in kARGB_8888_Config skia bitmap.
+    // 4 bytes per pixel, platform N32 order (BGRA on Win/Linux, RGBA on macOS).
     FORMAT_SkBitmap
   };
 
-  // Encodes the given raw 'input' pixmap, which includes a pointer to pixels
-  // as well as information describing the pixel format. The encoded JPEG data
-  // will be written into the supplied vector and true will be returned on
-  // success. On failure (false), the contents of the output buffer are
-  // undefined.
-  //
-  // downsample: specifies how pixels will be sampled in the encoded JPEG image,
-  //             can be either k420, k422 or k444.
-  // quality: an integer in the range 0-100, where 100 is the highest quality.
-  static bool Encode(const SkPixmap& input,
-                     int quality,
-                     SkJpegEncoder::Downsample downsample,
-                     std::vector<unsigned char>* output);
-
-  // Encodes the given raw 'input' pixmap, which includes a pointer to pixels
-  // as well as information describing the pixel format. The encoded JPEG data
-  // will be written into the supplied vector and true will be returned on
-  // success. On failure (false), the contents of the output buffer are
-  // undefined.
-  //
-  // quality: an integer in the range 0-100, where 100 is the highest quality.
-  static bool Encode(const SkPixmap& input,
-                     int quality,
-                     std::vector<unsigned char>* output);
-
-  // Encodes the 'input' bitmap.  The encoded JPEG data will be written into
-  // the supplied vector and true will be returned on success. On failure
-  // (false), the contents of the output buffer are undefined.
-  //
+  // Encodes the 'input' bitmap. The encoded JPEG data will be written into
+  // the supplied vector and true will be returned on success.
   // quality: an integer in the range 0-100, where 100 is the highest quality.
   static bool Encode(const SkBitmap& input,
                      int quality,
@@ -78,8 +44,7 @@ class CODEC_EXPORT JPEGCodec {
 
   // Decodes the JPEG data contained in input of length input_size. The
   // decoded data will be placed in *output with the dimensions in *w and *h
-  // on success (returns true). This data will be written in the'format'
-  // format. On failure, the values of these output variables is undefined.
+  // on success (returns true).
   static bool Decode(const unsigned char* input,
                      size_t input_size,
                      ColorFormat format,
@@ -88,7 +53,7 @@ class CODEC_EXPORT JPEGCodec {
                      int* h);
 
   // Decodes the JPEG data contained in input of length input_size. If
-  // successful, a SkBitmap is created and returned.
+  // successful, an SkBitmap is created and returned.
   static std::unique_ptr<SkBitmap> Decode(const unsigned char* input,
                                           size_t input_size);
 };

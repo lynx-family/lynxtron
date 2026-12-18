@@ -11,7 +11,7 @@
 
 #include <string>
 
-#include "third_party/skia/include/core/SkColorSpace.h"
+#include "skia/core/sk_color_space.h"
 
 // TODO(https://crbug.com/skia/13721): Add these operators to Skia source.
 SK_API bool operator==(const SkColorSpacePrimaries& a,
