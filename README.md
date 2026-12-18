@@ -1,10 +1,11 @@
 <div align="center">
 
-<p>
-  <a href="https://lynxjs.org">
-    <img width="500" alt="Lynxtron" src="" />
-  </a>
-</p>
+<h1>
+  <a href="https://lynxjs.org/lynxtron/"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://lynxjs.org/assets/lynxtron/lynxtron-icon-dark.svg" />
+    <img width="32" height="32" align="absmiddle" alt="Lynxtron homepage" src="https://lynxjs.org/assets/lynxtron/lynxtron-icon-light.svg" /></picture></a>
+  &thinsp;Lynxtron
+</h1>
 
 [![Apache licesed](https://img.shields.io/badge/License-Apache--2.0-cyan?logo=apache)](https://github.com/lynx-family/lynxtron/blob/main/LICENSE)
 [![Latest release version](https://img.shields.io/github/v/release/lynx-family/lynxtron.svg)](https://github.com/lynx-family/lynxtron/releases)
