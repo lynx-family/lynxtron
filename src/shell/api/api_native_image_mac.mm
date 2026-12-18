@@ -9,7 +9,6 @@
 #include "shell/api/api_native_image.h"
 
 #import <Cocoa/Cocoa.h>
-#import <QuickLook/QuickLook.h>
 #import <QuickLookThumbnailing/QuickLookThumbnailing.h>
 
 #include <string>
@@ -89,8 +88,23 @@ v8::Local<v8::Promise> NativeImage::CreateThumbnailFromPath(
     return handle;
   }
 
+  // Load thumbnail support only when requested. Linking the framework, even
+  // weakly, also loads its system dependencies during application startup.
+  NSBundle* bundle = [NSBundle
+      bundleWithPath:@"/System/Library/Frameworks/QuickLookThumbnailing.framework"];
+  if (![bundle loadAndReturnError:nil]) {
+    promise.RejectWithErrorMessage("QuickLookThumbnailing is unavailable");
+    return handle;
+  }
+  Class request_class = NSClassFromString(@"QLThumbnailGenerationRequest");
+  Class generator_class = NSClassFromString(@"QLThumbnailGenerator");
+  if (!request_class || !generator_class) {
+    promise.RejectWithErrorMessage("QuickLookThumbnailing is unavailable");
+    return handle;
+  }
+
   NSScreen* screen = [[NSScreen screens] firstObject];
-  QLThumbnailGenerationRequest* request([[QLThumbnailGenerationRequest alloc]
+  QLThumbnailGenerationRequest* request([[request_class alloc]
         initWithFileAtURL:nsurl
                      size:cg_size
                     scale:[screen backingScaleFactor]
@@ -101,7 +115,7 @@ v8::Local<v8::Promise> NativeImage::CreateThumbnailFromPath(
       ^(QLThumbnailRepresentation* thumbnail, NSError* error) {
         std::move(block_callback).Run(thumbnail, error);
       };
-  [[QLThumbnailGenerator sharedGenerator]
+  [[generator_class sharedGenerator]
       generateBestRepresentationForRequest:request
                          completionHandler:completionHandler];
 
