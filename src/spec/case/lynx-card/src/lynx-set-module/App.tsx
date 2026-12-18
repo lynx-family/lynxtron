@@ -12,7 +12,10 @@ export default function App() {
     emitter.addListener('keyboardstatuschanged', () => {});
 
     const bridge = (NativeModules as any).bridge as any;
-    bridge.send('lynx-set-module-ready', { registered: true });
+    bridge.send('lynx-set-module-ready', {
+      registered: true,
+      preloadOrder: (Date as any).preloadOrder,
+    });
   }, []);
 
   return (
