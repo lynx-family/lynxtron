@@ -108,6 +108,7 @@ static NSDictionary* UNNotificationResponseToNSDictionary(
 
   app->DidFinishLaunching(lynxtron::NSDictionaryToValue(notification_info));
   app->Activate(false);
+  [[LynxtronApplication sharedApplication] scheduleDeferredDefaultMenu];
 }
 
 // -Wdeprecated-declarations

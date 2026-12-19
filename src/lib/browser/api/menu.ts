@@ -227,13 +227,16 @@ Menu.getApplicationMenu = () => applicationMenu;
 Menu.sendActionToFirstResponder = bindings.sendActionToFirstResponder;
 
 Menu.setApplicationMenu = function (menu: any) {
-  if (menu && menu.constructor !== Menu) {
+  if (menu !== null && (!menu || menu.constructor !== Menu)) {
     throw new TypeError('Invalid menu');
   }
 
   applicationMenu = menu;
 
-  if (process.platform === 'darwin' || process.platform === 'win32') {
+  if (process.platform === 'darwin') {
+    menu?._callMenuWillShow();
+    bindings.setApplicationMenu(menu);
+  } else if (process.platform === 'win32') {
     if (!menu) return;
     menu._callMenuWillShow();
     bindings.setApplicationMenu(menu);

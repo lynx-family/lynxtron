@@ -1126,6 +1126,17 @@ describe('Menu module', function () {
       expect(Menu.getApplicationMenu()).to.be.null('application menu');
     });
 
+    it('rejects undefined without mutating application menu', () => {
+      const menu = Menu.buildFromTemplate([{ label: '1' }]);
+      Menu.setApplicationMenu(menu);
+      expect(() => Menu.setApplicationMenu(undefined as any)).to.throw(
+        TypeError,
+        'Invalid menu'
+      );
+      expect(Menu.getApplicationMenu()).to.equal(menu);
+      Menu.setApplicationMenu(null);
+    });
+
     ifit(process.platform !== 'darwin' && process.platform !== 'win32')(
       'does not override menu visibility on startup',
       async () => {
