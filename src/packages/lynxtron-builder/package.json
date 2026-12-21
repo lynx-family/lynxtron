@@ -1,6 +1,6 @@
 {
   "name": "@lynx-js/lynxtron-builder",
-  "version": "0.0.34",
+  "version": "0.0.35",
   "license": "Apache-2.0",
   "main": "cli.js",
   "repository": {
