@@ -1,11 +1,11 @@
-# create-lynxtron
+# @lynx-js/create-lynxtron
 
 Create a new Lynxtron app from the official template.
 
 ## Usage
 
 ```bash
-npm create lynxtron [project-name] [options]
+npm create @lynx-js/lynxtron@latest [project-name] [-- options]
 ```
 
 When a project name or option is provided, `create-lynxtron` runs in
@@ -23,9 +23,9 @@ non-interactive mode and uses defaults for missing options.
 ## Examples
 
 ```bash
-npm create lynxtron my-app
-npm create lynxtron my-app -- --no-web
-npm create lynxtron my-app -- --web --force
+npm create @lynx-js/lynxtron@latest my-app
+npm create @lynx-js/lynxtron@latest my-app -- --no-web
+npm create @lynx-js/lynxtron@latest my-app -- --web --force
 ```
 
 ## Features
