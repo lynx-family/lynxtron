@@ -1,0 +1,95 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynxtron Authors <scripts@lynxtron>
+Date: Mon, 09 Nov 2026 04:15:48 +0000
+Subject: [PATCH] [Windows] Target Windows 7 on x86 and x64
+
+Set matching PE versions and use the downlevel Rust standard library.
+Keep modern SDK declarations and the native Rust host toolchain.
+
+diff --git a/config/rust.gni b/config/rust.gni
+index 55bd7b78eece7924b746c7c56a5b65951430206c..539b38dbdf4de2701dc212844036f16af1a3b00a 100644
+--- a/config/rust.gni
++++ b/config/rust.gni
+@@ -321,9 +321,18 @@ if (is_linux || is_chromeos) {
+   if (current_cpu == "arm64") {
+     rust_abi_target = "aarch64-pc-windows-msvc"
+   } else if (current_cpu == "x64") {
+-    rust_abi_target = "x86_64-pc-windows-msvc"
++    # Procedural macros must match the host rustc's prebuilt standard library.
++    if (toolchain_for_rust_host_build_tools) {
++      rust_abi_target = "x86_64-pc-windows-msvc"
++    } else {
++      rust_abi_target = "x86_64-win7-windows-msvc"
++    }
+   } else if (current_cpu == "x86") {
+-    rust_abi_target = "i686-pc-windows-msvc"
++    if (toolchain_for_rust_host_build_tools) {
++      rust_abi_target = "i686-pc-windows-msvc"
++    } else {
++      rust_abi_target = "i686-win7-windows-msvc"
++    }
+   } else {
+     assert(false, "Architecture not supported")
+   }
+diff --git a/config/win/BUILD.gn b/config/win/BUILD.gn
+index eae6724d4a8a26ec00915e63818bc3c6776d98ca..4473c0161088b3f34e645b7f83dff683b35bf9d3 100644
+--- a/config/win/BUILD.gn
++++ b/config/win/BUILD.gn
+@@ -16,6 +16,11 @@ import("//build/toolchain/toolchain.gni")
+ 
+ assert(is_win)
+ 
++_minimum_windows_version = "10.0"
++if (current_cpu == "x86" || current_cpu == "x64") {
++  _minimum_windows_version = "6.1"
++}
++
+ declare_args() {
+   # Turn this on to have the linker output extra timing information.
+   win_linker_timing = false
+@@ -282,7 +287,7 @@ config("runtime_library") {
+   }
+ }
+ 
+-# Chromium only supports Windowes 10+.
++# Keep modern SDK declarations for optional APIs resolved at runtime.
+ # Some third-party libraries assume that these defines set what version of
+ # Windows is available at runtime. Targets using these libraries need to
+ # manually override this config for their compiles.
+@@ -318,6 +323,7 @@ config("common_linker_setup") {
+     "/ignore:4221",
+     "/NXCOMPAT",
+     "/DYNAMICBASE",
++    "/osversion:$_minimum_windows_version",
+   ]
+ 
+   if (win_linker_timing) {
+@@ -618,8 +624,7 @@ config("static_crt") {
+ 
+ # This is appended to the subsystem to specify a minimum version.
+ # The number after the comma is the minimum required OS version.
+-# Set to 10.0 since we only support >= Win10 since M110.
+-subsystem_version_suffix = ",10.0"
++subsystem_version_suffix = ",$_minimum_windows_version"
+ 
+ config("console") {
+   ldflags = [ "/SUBSYSTEM:CONSOLE$subsystem_version_suffix" ]
+diff --git a/rust/known-target-triples.txt b/rust/known-target-triples.txt
+index fc4780bf65bb3df4c76555e72dce2110bf0bde0a..aa9f19d06f9c160f5fec62c946c55b8a458a8fe7 100644
+--- a/rust/known-target-triples.txt
++++ b/rust/known-target-triples.txt
+@@ -28,6 +28,7 @@ i386-apple-ios
+ i686-linux-android
+ i686-pc-windows-msvc
+ i686-unknown-linux-gnu
++i686-win7-windows-msvc
+ loongarch64-unknown-linux-gnu
+ riscv64-linux-android
+ riscv64gc-unknown-linux-gnu
+@@ -41,5 +42,6 @@ x86_64-linux-android
+ x86_64-pc-windows-msvc
+ x86_64-unknown-fuchsia
+ x86_64-unknown-linux-gnu
++x86_64-win7-windows-msvc
+ powerpc64le-unknown-linux-gnu
+ s390x-unknown-linux-gnu
