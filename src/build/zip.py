@@ -8,6 +8,7 @@
 import argparse
 import os
 import pathlib
+import stat
 import subprocess
 import sys
 import tempfile
@@ -95,6 +96,8 @@ def write_archive(output, entries, include_directories=False):
       for directory in sorted(directories):
         archive.write(directory)
     for entry in sorted(entries):
+      if sys.platform == 'win32' and entry.lower().endswith('.dll'):
+        os.chmod(entry, stat.S_IWRITE)
       archive.write(entry)
 
 
