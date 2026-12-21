@@ -1,11 +1,11 @@
-# @lynx-js/create-lynxtron
+# create-lynxtron
 
 从官方模板创建一个新的 Lynxtron 应用。
 
 ## 使用方法
 
 ```bash
-npm create @lynx-js/lynxtron@latest [project-name] [-- options]
+npm create lynxtron [project-name] [options]
 ```
 
 当提供项目名称或任意选项时，`create-lynxtron` 会进入非交互模式，并使用默认值补齐缺省选项。
@@ -22,9 +22,9 @@ npm create @lynx-js/lynxtron@latest [project-name] [-- options]
 ## 示例
 
 ```bash
-npm create @lynx-js/lynxtron@latest my-app
-npm create @lynx-js/lynxtron@latest my-app -- --no-web
-npm create @lynx-js/lynxtron@latest my-app -- --web --force
+npm create lynxtron my-app
+npm create lynxtron my-app -- --no-web
+npm create lynxtron my-app -- --web --force
 ```
 
 ## 特性
