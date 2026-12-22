@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynxtron Authors <scripts@lynxtron>
+Date: Tue, 22 Dec 2026 11:37:56 +0800
+Subject: [PATCH] [BugFix][Harmony] Use weak NAPI types in native module CAPI
+
+Keep this Harmony adaptation in the downstream Lynxtron patch stack.
+Preserve existing non-Harmony behavior.
+---
+ platform/embedder/public/capi/lynx_native_module_capi.h | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/platform/embedder/public/capi/lynx_native_module_capi.h b/platform/embedder/public/capi/lynx_native_module_capi.h
+index b44e0f5b818d7a9cc63a679dcb92be8a5576843b..111bb84e319a695bc29b2a74f16092c501548ef7 100644
+--- a/platform/embedder/public/capi/lynx_native_module_capi.h
++++ b/platform/embedder/public/capi/lynx_native_module_capi.h
+@@ -8,5 +8,5 @@
+ #include "third_party/weak-node-api/headers/node_api.h"
+
+-#ifdef USE_WEAK_SUFFIX_NAPI
++#if defined(USE_WEAK_SUFFIX_NAPI) || defined(OS_HARMONY)
+ #include "third_party/weak-node-api/headers/weak_napi_defines.h"
+ #endif
+@@ -56,5 +56,5 @@ LYNX_CAPI_EXPORT void lynx_napi_report_and_clear_exception(napi_env env);
+ LYNX_EXTERN_C_END
+
+-#ifdef USE_WEAK_SUFFIX_NAPI
++#if defined(USE_WEAK_SUFFIX_NAPI) || defined(OS_HARMONY)
+ #include "third_party/weak-node-api/headers/weak_napi_undefs.h"
+ #endif
