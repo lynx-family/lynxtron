@@ -1,0 +1,377 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynxtron Authors <scripts@lynxtron>
+Date: Tue, 22 Dec 2026 11:41:41 +0800
+Subject: [PATCH] [Feature][Harmony] Track modifier keys for event reporting
+
+Keep this Harmony adaptation in the downstream Lynxtron patch stack.
+Preserve existing non-Harmony behavior.
+---
+ .../lynx_adaptor/lynx_event_dispatcher.cc     |   7 +
+ .../native_view_service_embedder.cc           |   7 +
+ clay/ui/BUILD.gn                         |   1 +
+ clay/ui/component/page_view.cc           |   5 +
+ clay/ui/event/key_event.cc               |  79 +++++++++
+ clay/ui/event/key_event.h                |  16 ++
+ clay/ui/event/key_event_unittests.cc     | 167 ++++++++++++++++++
+ 7 files changed, 282 insertions(+)
+ create mode 100644 clay/ui/event/key_event_unittests.cc
+
+diff --git a/clay/lynx_adaptor/lynx_event_dispatcher.cc b/clay/lynx_adaptor/lynx_event_dispatcher.cc
+index 84b1ce0f50c3f5a6b382ac7f6158f32d30f04564..38fa34f4f731e9139bdb3e21660e6e7bf77bd6d6 100644
+--- a/clay/lynx_adaptor/lynx_event_dispatcher.cc
++++ b/clay/lynx_adaptor/lynx_event_dispatcher.cc
+@@ -12,4 +12,5 @@
+ #include "clay/lynx_adaptor/clay_value.h"
+ #include "clay/public/value.h"
++#include "clay/ui/event/key_event.h"
+
+ #if OS_WIN
+@@ -211,4 +212,10 @@ void AddKeyModifierProperties(clay::Value::Map& dict) {
+     metaKey = true;
+   }
++#elif OS_HARMONY
++  const uint32_t modifiers = clay::GetKeyModifierState();
++  altKey = (modifiers & clay::kKeyModifierAlt) != 0;
++  ctrlKey = (modifiers & clay::kKeyModifierControl) != 0;
++  shiftKey = (modifiers & clay::kKeyModifierShift) != 0;
++  metaKey = (modifiers & clay::kKeyModifierMeta) != 0;
+ #endif
+   dict["altKey"] = clay::Value(altKey);
+diff --git a/clay/lynx_adaptor/native_view_service_embedder.cc b/clay/lynx_adaptor/native_view_service_embedder.cc
+index 76cbd31ef99e508d12156ea340212824e06d5c6f..120586c24736e4139cdd0410cdb8ab020c9a33a9 100644
+--- a/clay/lynx_adaptor/native_view_service_embedder.cc
++++ b/clay/lynx_adaptor/native_view_service_embedder.cc
+@@ -16,4 +16,5 @@
+ #include "clay/ui/component/page_view.h"
+ #include "clay/ui/event/gesture_event.h"
++#include "clay/ui/event/key_event.h"
+
+ #if OS_WIN
+@@ -155,4 +156,10 @@ class NativeViewPluginEmbedder : public NativeViewPlugin {
+       motion_event.metaKey = true;
+     }
++#elif OS_HARMONY
++    const uint32_t key_modifiers = GetKeyModifierState();
++    motion_event.altKey = (key_modifiers & kKeyModifierAlt) != 0;
++    motion_event.ctrlKey = (key_modifiers & kKeyModifierControl) != 0;
++    motion_event.shiftKey = (key_modifiers & kKeyModifierShift) != 0;
++    motion_event.metaKey = (key_modifiers & kKeyModifierMeta) != 0;
+ #endif
+     if (native_platform_view_->HandleMotionEvent(&motion_event)) {
+diff --git a/clay/ui/BUILD.gn b/clay/ui/BUILD.gn
+index 0c59420341dfa142ac5938bfecad9cec78b0cdea..bac1fc796f5eee262187d38726767f2972f661cb 100644
+--- a/clay/ui/BUILD.gn
++++ b/clay/ui/BUILD.gn
+@@ -280,4 +280,5 @@ if (enable_unittests) {
+       "event/focus_manager_unittests.cc",
+       "event/gesture_event_unittests.cc",
++      "event/key_event_unittests.cc",
+       "event/pointer_data_to_event_unittests.cc",
+       "gesture/gesture_manager_unittests.cc",
+diff --git a/clay/ui/component/page_view.cc b/clay/ui/component/page_view.cc
+index 7e8d5635b4b4f40289cb8b23be952b515b061c3d..e94747ec0bbe55c9de4b8d5949efde5496cee869 100644
+--- a/clay/ui/component/page_view.cc
++++ b/clay/ui/component/page_view.cc
+@@ -2011,4 +2011,9 @@ void PageView::DispatchKeyEvent(
+     std::function<void(bool /* handled */)> callback) {
+   FML_DCHECK(event);
++#if OS_HARMONY
++  // In Harmony touchscreen scenarios, derive modifier state from key events.
++  // Update it before reporting so the current event has the latest flags.
++  UpdateKeyModifierState(*event);
++#endif
+   bool keyevent_handled = false;
+   if (overlay_manager_->DispatchKeyEvent(event.get())) {
+diff --git a/clay/ui/event/key_event.cc b/clay/ui/event/key_event.cc
+index 3f53e987f89f48cc1d90e780c4b6d50ba064e295..6fe91a9d9d51fac31e45019cf1fda3c14931aaeb 100644
+--- a/clay/ui/event/key_event.cc
++++ b/clay/ui/event/key_event.cc
+@@ -5,4 +5,5 @@
+ #include "clay/ui/event/key_event.h"
+
++#include <atomic>
+ #include <sstream>
+
+@@ -14,6 +15,84 @@ const char* c_key_event_type_string[] = {
+     "KeyRepeat",
+ };
++
++// Left and right keys are tracked separately so releasing one side does not
++// clear a modifier still held on the other.
++enum SidedModifierBits : uint32_t {
++  kShiftLeftBit = 1 << 0,
++  kShiftRightBit = 1 << 1,
++  kControlLeftBit = 1 << 2,
++  kControlRightBit = 1 << 3,
++  kAltLeftBit = 1 << 4,
++  kAltRightBit = 1 << 5,
++  kMetaLeftBit = 1 << 6,
++  kMetaRightBit = 1 << 7,
++};
++
++std::atomic<uint32_t> g_sided_modifiers{0};
++
++uint32_t SidedBitForKey(LogicalKeyboardKey key) {
++  switch (key) {
++    case LogicalKeyboardKey::kShiftLeft:
++    case LogicalKeyboardKey::kShift:
++      return kShiftLeftBit;
++    case LogicalKeyboardKey::kShiftRight:
++      return kShiftRightBit;
++    case LogicalKeyboardKey::kControlLeft:
++    case LogicalKeyboardKey::kControl:
++      return kControlLeftBit;
++    case LogicalKeyboardKey::kControlRight:
++      return kControlRightBit;
++    case LogicalKeyboardKey::kAltLeft:
++    case LogicalKeyboardKey::kAlt:
++      return kAltLeftBit;
++    case LogicalKeyboardKey::kAltRight:
++      return kAltRightBit;
++    case LogicalKeyboardKey::kMetaLeft:
++    case LogicalKeyboardKey::kMeta:
++      return kMetaLeftBit;
++    case LogicalKeyboardKey::kMetaRight:
++      return kMetaRightBit;
++    default:
++      return 0;
++  }
++}
+ }  // namespace
+
++void UpdateKeyModifierState(const KeyEvent& event) {
++  const uint32_t bit = SidedBitForKey(event.GetLogical());
++  if (bit == 0) {
++    return;
++  }
++  switch (event.GetType()) {
++    case KeyEventType::kDown:
++    case KeyEventType::kRepeat:
++      g_sided_modifiers.fetch_or(bit, std::memory_order_relaxed);
++      break;
++    case KeyEventType::kUp:
++      g_sided_modifiers.fetch_and(~bit, std::memory_order_relaxed);
++      break;
++    default:
++      break;
++  }
++}
++
++uint32_t GetKeyModifierState() {
++  const uint32_t sided = g_sided_modifiers.load(std::memory_order_relaxed);
++  uint32_t flags = kKeyModifierNone;
++  if (sided & (kShiftLeftBit | kShiftRightBit)) {
++    flags |= kKeyModifierShift;
++  }
++  if (sided & (kControlLeftBit | kControlRightBit)) {
++    flags |= kKeyModifierControl;
++  }
++  if (sided & (kAltLeftBit | kAltRightBit)) {
++    flags |= kKeyModifierAlt;
++  }
++  if (sided & (kMetaLeftBit | kMetaRightBit)) {
++    flags |= kKeyModifierMeta;
++  }
++  return flags;
++}
++
+ std::string KeyEvent::ToString() const {
+   if (type_ < KeyEventType::kDown || type_ > KeyEventType::kRepeat) {
+diff --git a/clay/ui/event/key_event.h b/clay/ui/event/key_event.h
+index 77f6f5e3765b70de5bdf42707b53701ee4fe7b33..efcaac380cf41f4dcbdf80717d587dde96ac2c8c 100644
+--- a/clay/ui/event/key_event.h
++++ b/clay/ui/event/key_event.h
+@@ -62,4 +62,20 @@ class KeyEvent {
+ };
+
++// Modifier keys currently held down, as seen by the key events Clay receives.
++// Platforms that cannot query the OS keyboard state synchronously (e.g.
++// HarmonyOS) use this to fill ctrlKey/shiftKey/altKey/metaKey on JS events.
++enum KeyModifierFlags : uint32_t {
++  kKeyModifierNone = 0,
++  kKeyModifierShift = 1 << 0,
++  kKeyModifierControl = 1 << 1,
++  kKeyModifierAlt = 1 << 2,
++  kKeyModifierMeta = 1 << 3,
++};
++
++// Updates the tracked modifier state from a key down/up/repeat event.
++void UpdateKeyModifierState(const KeyEvent& event);
++// Returns a bitmask of KeyModifierFlags.
++uint32_t GetKeyModifierState();
++
+ }  // namespace clay
+ #endif  // CLAY_UI_EVENT_KEY_EVENT_H_
+diff --git a/clay/ui/event/key_event_unittests.cc b/clay/ui/event/key_event_unittests.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..fb0edab90691d938e954e8627e1fd2497842c973
+--- /dev/null
++++ b/clay/ui/event/key_event_unittests.cc
+@@ -0,0 +1,167 @@
++// Copyright 2026 The Lynx Authors. All rights reserved.
++// Licensed under the Apache License Version 2.0 that can be found in the
++// LICENSE file in the root directory of this source tree.
++
++#include <array>
++#include <initializer_list>
++
++#include "clay/ui/event/key_event.h"
++#include "third_party/googletest/googletest/include/gtest/gtest.h"
++
++namespace clay {
++namespace {
++
++struct ModifierKeys {
++  LogicalKeyboardKey left;
++  LogicalKeyboardKey right;
++  LogicalKeyboardKey generic;
++  uint32_t flag;
++};
++
++constexpr std::array<ModifierKeys, 4> kModifierKeys{{
++    {LogicalKeyboardKey::kShiftLeft, LogicalKeyboardKey::kShiftRight,
++     LogicalKeyboardKey::kShift, kKeyModifierShift},
++    {LogicalKeyboardKey::kControlLeft, LogicalKeyboardKey::kControlRight,
++     LogicalKeyboardKey::kControl, kKeyModifierControl},
++    {LogicalKeyboardKey::kAltLeft, LogicalKeyboardKey::kAltRight,
++     LogicalKeyboardKey::kAlt, kKeyModifierAlt},
++    {LogicalKeyboardKey::kMetaLeft, LogicalKeyboardKey::kMetaRight,
++     LogicalKeyboardKey::kMeta, kKeyModifierMeta},
++}};
++
++class KeyModifierStateTest : public ::testing::Test {
++ protected:
++  void SetUp() override { ReleaseAllModifiers(); }
++  void TearDown() override { ReleaseAllModifiers(); }
++
++  static void Update(LogicalKeyboardKey key, KeyEventType type,
++                     bool synthesized = false) {
++    const KeyEvent event(0, type, uint64_t{0}, static_cast<uint64_t>(key),
++                         synthesized, "");
++    UpdateKeyModifierState(event);
++  }
++
++  static void ReleaseAllModifiers() {
++    for (const auto& keys : kModifierKeys) {
++      Update(keys.left, KeyEventType::kUp);
++      Update(keys.right, KeyEventType::kUp);
++      Update(keys.generic, KeyEventType::kUp);
++    }
++  }
++};
++
++TEST_F(KeyModifierStateTest, StartsWithoutModifiers) {
++  EXPECT_EQ(GetKeyModifierState(), kKeyModifierNone);
++}
++
++TEST_F(KeyModifierStateTest, TracksEverySideOnKeyDownAndKeyUp) {
++  for (const auto& keys : kModifierKeys) {
++    for (const auto key : {keys.left, keys.right}) {
++      SCOPED_TRACE(static_cast<uint64_t>(key));
++      Update(key, KeyEventType::kDown);
++      EXPECT_EQ(GetKeyModifierState(), keys.flag);
++      Update(key, KeyEventType::kUp);
++      EXPECT_EQ(GetKeyModifierState(), kKeyModifierNone);
++    }
++  }
++}
++
++TEST_F(KeyModifierStateTest, ReleasingOneSideKeepsTheOtherSideHeld) {
++  for (const auto& keys : kModifierKeys) {
++    for (const auto first : {keys.left, keys.right}) {
++      const auto second = first == keys.left ? keys.right : keys.left;
++      SCOPED_TRACE(static_cast<uint64_t>(first));
++      Update(first, KeyEventType::kDown);
++      Update(second, KeyEventType::kDown);
++      Update(first, KeyEventType::kUp);
++      EXPECT_EQ(GetKeyModifierState(), keys.flag);
++      Update(second, KeyEventType::kUp);
++      EXPECT_EQ(GetKeyModifierState(), kKeyModifierNone);
++    }
++  }
++}
++
++TEST_F(KeyModifierStateTest, GenericKeysUseTheLeftSide) {
++  for (const auto& keys : kModifierKeys) {
++    Update(keys.generic, KeyEventType::kDown);
++    EXPECT_EQ(GetKeyModifierState(), keys.flag);
++    Update(keys.left, KeyEventType::kUp);
++    EXPECT_EQ(GetKeyModifierState(), kKeyModifierNone);
++    Update(keys.left, KeyEventType::kDown);
++    Update(keys.generic, KeyEventType::kUp);
++    EXPECT_EQ(GetKeyModifierState(), kKeyModifierNone);
++    Update(keys.generic, KeyEventType::kDown);
++    Update(keys.right, KeyEventType::kDown);
++    Update(keys.generic, KeyEventType::kUp);
++    EXPECT_EQ(GetKeyModifierState(), keys.flag);
++    Update(keys.right, KeyEventType::kUp);
++  }
++}
++
++TEST_F(KeyModifierStateTest, RepeatedEventsDoNotRequireExtraKeyUps) {
++  for (const auto& keys : kModifierKeys) {
++    Update(keys.right, KeyEventType::kRepeat);
++    EXPECT_EQ(GetKeyModifierState(), keys.flag);
++    Update(keys.right, KeyEventType::kDown);
++    Update(keys.right, KeyEventType::kDown);
++    Update(keys.right, KeyEventType::kRepeat);
++    EXPECT_EQ(GetKeyModifierState(), keys.flag);
++    Update(keys.right, KeyEventType::kUp);
++    Update(keys.right, KeyEventType::kUp);
++    EXPECT_EQ(GetKeyModifierState(), kKeyModifierNone);
++  }
++}
++
++TEST_F(KeyModifierStateTest, CombinesModifiersAndReleasesThemIndependently) {
++  uint32_t expected = kKeyModifierNone;
++  for (const auto& keys : kModifierKeys) {
++    Update(keys.left, KeyEventType::kDown);
++    expected |= keys.flag;
++    EXPECT_EQ(GetKeyModifierState(), expected);
++  }
++  for (const auto& keys : kModifierKeys) {
++    Update(keys.left, KeyEventType::kUp);
++    expected &= ~keys.flag;
++    EXPECT_EQ(GetKeyModifierState(), expected);
++  }
++}
++
++TEST_F(KeyModifierStateTest, NonModifierKeysPreserveHeldModifiers) {
++  for (const auto& keys : kModifierKeys) {
++    Update(keys.left, KeyEventType::kDown);
++    for (const auto type :
++         {KeyEventType::kDown, KeyEventType::kRepeat, KeyEventType::kUp}) {
++      Update(LogicalKeyboardKey::kKeyA, type);
++      EXPECT_EQ(GetKeyModifierState(), keys.flag);
++    }
++    Update(keys.left, KeyEventType::kUp);
++  }
++}
++
++TEST_F(KeyModifierStateTest, TextCommitEventsDoNotChangeModifierState) {
++  for (const auto& keys : kModifierKeys) {
++    for (const auto type :
++         {KeyEventType::kCommitText, KeyEventType::kCommitComposingText}) {
++      Update(keys.left, type);
++      EXPECT_EQ(GetKeyModifierState(), kKeyModifierNone);
++      Update(keys.left, KeyEventType::kDown);
++      Update(keys.left, type);
++      EXPECT_EQ(GetKeyModifierState(), keys.flag);
++      Update(keys.left, KeyEventType::kUp);
++    }
++  }
++}
++
++TEST_F(KeyModifierStateTest, SynthesizedKeyUpsReleaseHeldModifiers) {
++  for (const auto& keys : kModifierKeys) {
++    Update(keys.left, KeyEventType::kDown);
++    Update(keys.right, KeyEventType::kDown);
++    Update(keys.left, KeyEventType::kUp, true);
++    EXPECT_EQ(GetKeyModifierState(), keys.flag);
++    Update(keys.right, KeyEventType::kUp, true);
++    EXPECT_EQ(GetKeyModifierState(), kKeyModifierNone);
++  }
++}
++
++}  // namespace
++}  // namespace clay
