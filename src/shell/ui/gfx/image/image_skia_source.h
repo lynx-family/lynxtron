@@ -9,13 +9,11 @@
 #ifndef LYNXTRON_SHELL_UI_GFX_IMAGE_IMAGE_SKIA_SOURCE_H_
 #define LYNXTRON_SHELL_UI_GFX_IMAGE_IMAGE_SKIA_SOURCE_H_
 
-#include "base/component_export.h"
-
 namespace gfx {
 
 class ImageSkiaRep;
 
-class COMPONENT_EXPORT(GFX) ImageSkiaSource {
+class ImageSkiaSource {
  public:
   virtual ~ImageSkiaSource();
 
