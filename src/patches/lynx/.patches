@@ -12,3 +12,4 @@
 0018-BugFix-Linux-Export-image-fetcher-and-SVG-factories.patch
 0019-BugFix-Linux-Export-VsyncWaiterService-Create-from-host.patch
 0021-Feature-Harmony-Track-modifier-keys-for-event-reporting.patch
+0022-Feature-Harmony-Expose-host-window-identity-per-LynxView.patch

@@ -1,0 +1,236 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynxtron Authors <scripts@lynxtron>
+Date: Tue, 22 Dec 2026 15:10:37 +0800
+Subject: [PATCH] [Feature][Harmony] Expose host window identity per LynxView
+
+Keep this Harmony adaptation in the downstream Lynxtron patch stack.
+Preserve existing non-Harmony behavior.
+---
+ platform/embedder/BUILD.gn               |  4 ++
+ platform/embedder/lynx_view.cc           |  9 ++++
+ platform/embedder/lynx_view_builder.cc   |  7 +++
+ .../embedder/lynx_view_builder_priv.h         |  3 ++
+ .../lynx_view_host_window_id_unittests.cc     | 43 +++++++++++++++++++
+ platform/embedder/lynx_view_priv.h       |  3 ++
+ .../public/capi/lynx_view_builder_capi.h      |  9 ++++
+ .../embedder/public/capi/lynx_view_capi.h     |  6 +++
+ platform/embedder/public/lynx_view.h     | 24 +++++++++++
+ 9 files changed, 108 insertions(+)
+ create mode 100644 platform/embedder/lynx_view_host_window_id_unittests.cc
+
+diff --git a/platform/embedder/BUILD.gn b/platform/embedder/BUILD.gn
+index cd8610e078eaf39a404e3ccbb54f613ff0a95b2f..6ae0077324840ed2981b493bf5be05b4a9a8d9c9 100644
+--- a/platform/embedder/BUILD.gn
++++ b/platform/embedder/BUILD.gn
+@@ -416,6 +416,10 @@ if (enable_unittests && !enable_embedder_lite) {
+       "lynx_vsync_monitor_unittests.cc",
+     ]
+
++    if (is_harmony) {
++      sources += [ "lynx_view_host_window_id_unittests.cc" ]
++    }
++
+     # The test host uses a desktop FML message loop for view initialization.
+     if (is_mac || is_win || is_linux) {
+       sources += [ "lynx_view_unittests.cc" ]
+diff --git a/platform/embedder/lynx_view.cc b/platform/embedder/lynx_view.cc
+index c1bc8ec240460bcff75a82cdfdd7be08a4d95644..a04421b7ae16b3be627334fd1219ffa0e950030a 100644
+--- a/platform/embedder/lynx_view.cc
++++ b/platform/embedder/lynx_view.cc
+@@ -143,6 +143,9 @@ LYNX_EXTERN_C lynx_view_t* lynx_view_create(lynx_view_builder_t* builder,
+       builder->GetWebView2FixedRuntimePath();
+   view->webview2_fixed_runtime_path =
+       webview_fixed_runtime_path ? webview_fixed_runtime_path : "";
++#if defined(OS_HARMONY)
++  view->host_window_id = builder->host_window_id;
++#endif
+   // Construct ui renderer with builder.
+   if (builder->ui_renderer_creator) {
+     view->lynx_ui_renderer = builder->ui_renderer_creator(builder);
+@@ -442,6 +445,12 @@ LYNX_EXTERN_C const char* lynx_view_get_webview2_fixed_runtime_path(
+   return view->webview2_fixed_runtime_path.c_str();
+ }
+
++#if defined(OS_HARMONY)
++LYNX_EXTERN_C int64_t lynx_view_get_host_window_id(lynx_view_t* view) {
++  return view ? view->host_window_id : 0;
++}
++#endif
++
+ LYNX_EXTERN_C void lynx_view_add_client(lynx_view_t* view,
+                                         lynx_view_client_t* client) {
+   if (!client) {
+diff --git a/platform/embedder/lynx_view_builder.cc b/platform/embedder/lynx_view_builder.cc
+index b8f95344e61c0f88c1e82ad0cac55a51e5fc5f5c..f6cb49db233831abe769da4fcf0ab5cc5e2a619f 100644
+--- a/platform/embedder/lynx_view_builder.cc
++++ b/platform/embedder/lynx_view_builder.cc
+@@ -115,6 +115,13 @@ LYNX_EXTERN_C void lynx_view_builder_set_webview2_fixed_runtime_path(
+       webview2_fixed_runtime_path ? webview2_fixed_runtime_path : "";
+ }
+
++#if defined(OS_HARMONY)
++LYNX_EXTERN_C void lynx_view_builder_set_host_window_id(
++    lynx_view_builder_t* builder, int64_t host_window_id) {
++  builder->host_window_id = host_window_id;
++}
++#endif
++
+ LYNX_EXTERN_C void lynx_view_builder_set_lynx_group(
+     lynx_view_builder_t* builder, lynx_group_t* group) {
+   builder->group = group;
+diff --git a/platform/embedder/lynx_view_builder_priv.h b/platform/embedder/lynx_view_builder_priv.h
+index 13a4f803ea484c2af17b16accbdd47246e774aae..12223beaef13d7d85ac1e7c883d380aae5c50574 100644
+--- a/platform/embedder/lynx_view_builder_priv.h
++++ b/platform/embedder/lynx_view_builder_priv.h
+@@ -82,6 +82,9 @@ struct lynx_view_builder_t {
+   lynx_color_space_e color_space = kLynxColorSpaceSRGB;
+   std::string icu_data_path;
+   std::string webview2_fixed_runtime_path;
++#if defined(OS_HARMONY)
++  int64_t host_window_id = 0;
++#endif
+   lynx_group_t* group = nullptr;
+   NativeWindow parent = nullptr;
+ #if defined(ENABLE_WINDOWLESS)
+diff --git a/platform/embedder/lynx_view_host_window_id_unittests.cc b/platform/embedder/lynx_view_host_window_id_unittests.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..45dff1764e71891ec617f18e4ab55082cf8d591f
+--- /dev/null
++++ b/platform/embedder/lynx_view_host_window_id_unittests.cc
+@@ -0,0 +1,43 @@
++// Copyright 2026 The Lynx Authors. All rights reserved.
++// Licensed under the Apache License Version 2.0 that can be found in the
++// LICENSE file in the root directory of this source tree.
++
++#include <cstdint>
++#include <limits>
++
++#include "platform/embedder/lynx_view_builder_priv.h"
++#include "platform/embedder/lynx_view_priv.h"
++#include "third_party/googletest/googletest/include/gtest/gtest.h"
++
++TEST(LynxViewHostWindowIdTest, DefaultsAndNullViewHaveNoIdentity) {
++  lynx_view_builder_t builder;
++  lynx_view_t view;
++  EXPECT_EQ(builder.host_window_id, 0);
++  EXPECT_EQ(lynx_view_get_host_window_id(&view), 0);
++  EXPECT_EQ(lynx_view_get_host_window_id(nullptr), 0);
++}
++
++TEST(LynxViewHostWindowIdTest, BuilderPreservesOpaqueIdsIndependently) {
++  lynx_view_builder_t first;
++  lynx_view_builder_t second;
++  const int64_t ids[] = {1, int64_t{1} << 40,
++                         std::numeric_limits<int64_t>::max(),
++                         std::numeric_limits<int64_t>::min(), 0};
++  for (int64_t id : ids) {
++    lynx_view_builder_set_host_window_id(&first, id);
++    EXPECT_EQ(first.host_window_id, id);
++    EXPECT_EQ(second.host_window_id, 0);
++  }
++}
++
++TEST(LynxViewHostWindowIdTest, GetterReadsEachViewWithoutGlobalState) {
++  lynx_view_t first;
++  lynx_view_t second;
++  first.host_window_id = int64_t{1} << 40;
++  second.host_window_id = std::numeric_limits<int64_t>::max();
++  EXPECT_EQ(lynx_view_get_host_window_id(&first), first.host_window_id);
++  EXPECT_EQ(lynx_view_get_host_window_id(&second), second.host_window_id);
++  first.host_window_id = 0;
++  EXPECT_EQ(lynx_view_get_host_window_id(&first), 0);
++  EXPECT_EQ(lynx_view_get_host_window_id(&second), second.host_window_id);
++}
+diff --git a/platform/embedder/lynx_view_priv.h b/platform/embedder/lynx_view_priv.h
+index 596e352907be3b399aef73f3305cccd33f5aad75..fac31ac5a7642dd63b789c8e58a690d7c171a9b9 100644
+--- a/platform/embedder/lynx_view_priv.h
++++ b/platform/embedder/lynx_view_priv.h
+@@ -55,6 +55,9 @@ struct lynx_view_t {
+   void* user_data = nullptr;
+   std::string devtool_target_url;
+   std::string webview2_fixed_runtime_path;
++#if defined(OS_HARMONY)
++  int64_t host_window_id = 0;
++#endif
+ };
+
+ #endif  // PLATFORM_EMBEDDER_LYNX_VIEW_PRIV_H_
+diff --git a/platform/embedder/public/capi/lynx_view_builder_capi.h b/platform/embedder/public/capi/lynx_view_builder_capi.h
+index 9474c607724e457a33364fe21dc9acb0d60f2c70..a74ecd007d05b24b5dd148ae47c6a9bb6225ed26 100644
+--- a/platform/embedder/public/capi/lynx_view_builder_capi.h
++++ b/platform/embedder/public/capi/lynx_view_builder_capi.h
+@@ -94,6 +94,15 @@ LYNX_CAPI_EXPORT void lynx_view_builder_set_icu_data_path(
+ LYNX_CAPI_EXPORT void lynx_view_builder_set_webview2_fixed_runtime_path(
+     lynx_view_builder_t*, const char* webview2_fixed_runtime_path);
+
++#if defined(OS_HARMONY) || defined(__OHOS_FAMILY__)
++// Associates an opaque Harmony host window ID with each view created from this
++// builder. Call before lynx_view_create with a non-null builder. Zero means no
++// host window identity was supplied. Changing the builder does not affect
++// existing views.
++LYNX_CAPI_EXPORT void lynx_view_builder_set_host_window_id(
++    lynx_view_builder_t*, int64_t host_window_id);
++#endif
++
+ // Associates a Lynx group with the LynxView being built. This function allows
+ // you to assign a specific Lynx group to the LynxView that is currently under
+ // construction using the provided builder. The Lynx group can contain shared
+diff --git a/platform/embedder/public/capi/lynx_view_capi.h b/platform/embedder/public/capi/lynx_view_capi.h
+index d6243b6b66fd8ff8ecbb710c502d84a1387fff47..b0f10e6e245fb5ddddbcb3ff49d400e7ef94c50b 100644
+--- a/platform/embedder/public/capi/lynx_view_capi.h
++++ b/platform/embedder/public/capi/lynx_view_capi.h
+@@ -63,6 +63,12 @@ LYNX_CAPI_EXPORT bool lynx_view_get_devtool_target(
+ LYNX_CAPI_EXPORT const char* lynx_view_get_webview2_fixed_runtime_path(
+     lynx_view_t*);
+
++#if defined(OS_HARMONY) || defined(__OHOS_FAMILY__)
++// Gets the opaque Harmony host window ID configured when the view was created.
++// Returns zero for a null view or when no host window identity was supplied.
++LYNX_CAPI_EXPORT int64_t lynx_view_get_host_window_id(lynx_view_t*);
++#endif
++
+ // Preloads a font from a path or URL. Clay caches fonts by family across views.
+ // For first layout, call with sync=true before lynx_view_load_template.
+ // Synchronous fetchers must complete without waiting on the UI thread.
+diff --git a/platform/embedder/public/lynx_view.h b/platform/embedder/public/lynx_view.h
+index 6c95cb63df02ab21a7f2df8eb01c9c9cb72d9cbb..a4c0dae357057e47792c8cc23f9567b012d5ec6e 100644
+--- a/platform/embedder/public/lynx_view.h
++++ b/platform/embedder/public/lynx_view.h
+@@ -111,6 +111,19 @@ class LynxView {
+       return *this;
+     }
+
++#if defined(OS_HARMONY) || defined(__OHOS_FAMILY__)
++    /**
++     * @apidoc
++     * @brief Sets the opaque Harmony host window ID for new views.
++     * @param host_window_id Host window identity, or zero if unspecified.
++     * @return This builder. Existing views retain their original identity.
++     */
++    Builder& SetHostWindowId(int64_t host_window_id) {
++      lynx_view_builder_set_host_window_id(builder_, host_window_id);
++      return *this;
++    }
++#endif
++
+     Builder& SetLynxGroup(std::shared_ptr<LynxGroup> group) {
+       group_ = std::move(group);
+       lynx_view_builder_set_lynx_group(builder_, group_->Impl());
+@@ -456,6 +469,17 @@ class LynxView {
+     return true;
+   }
+
++#if defined(OS_HARMONY) || defined(__OHOS_FAMILY__)
++  /**
++   * @apidoc
++   * @brief Gets the opaque Harmony host window ID configured at creation.
++   * @return The host window identity, or zero if unspecified.
++   */
++  int64_t GetHostWindowId() const {
++    return lynx_view_get_host_window_id(lynx_view_);
++  }
++#endif
++
+   lynx_view_t* Impl() { return lynx_view_; }
+
+   LynxView(const LynxView&) = delete;
