@@ -120,7 +120,7 @@ def main(*, skip_cache_fill=False):
             os.chdir(skity_dir)
             print(f"{COLORED_YELLOW_MSG}sync skity dependencies............{COLORED_PRINT_END}")
             return_code = run_habitat_sync(
-                f"powershell.exe -ExecutionPolicy Bypass -NoProfile -NonInteractive -File \"{hab}\" sync . -f --no-history",
+                f"powershell.exe -ExecutionPolicy Bypass -NoProfile -NonInteractive -File \"{hab}\" {sync_args}",
                 "sync skity dependencies",
             )
             if return_code != 0:
