@@ -1,0 +1,171 @@
+From: Lynxtron Authors <scripts@lynxtron>
+Subject: [PATCH] Speed up V8 snapshot initializer builds
+
+diff --git a/BUILD.gn b/BUILD.gn
+index 372864d..208b386 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -33,12 +33,18 @@ declare_args() {
+   # Print to stdout on Android.
+   v8_android_log_stdout = false
+ 
++  # Compile snapshot initializers with less optimization and no debug symbols.
++  v8_fast_compile_initializers = true
++
+   # Dynamically set an additional dependency from v8/custom_deps.
+   v8_custom_deps = ""
+ 
+   # Sets -DV8_ENABLE_FUTURE.
+   v8_enable_future = false
+ 
++  # Compile generated Torque initializers in unity shards.
++  v8_unity_torque_initializers = true
++
+   # Sets -DENABLE_SYSTEM_INSTRUMENTATION. Enables OS-dependent event tracing
+   v8_enable_system_instrumentation = (is_win || is_mac) && !v8_use_perfetto
+ 
+@@ -2339,6 +2345,70 @@ v8_header_set("torque_runtime_support") {
+   configs = [ ":internal_config" ]
+ }
+ 
++config("v8_fast_compile_initializers_config") {
++  if (is_win) {
++    cflags = [ "/O1" ]
++    if (is_clang) {
++      cflags += [ "/clang:-O1" ]
++    }
++  } else {
++    cflags = [ "-O1" ]
++  }
++}
++
++_fast_compile_initializers =
++    v8_fast_compile_initializers && (!is_debug || v8_optimized_debug)
++if (_fast_compile_initializers) {
++  _snapshot_initializer_configs = [
++    ":v8_fast_compile_initializers_config",
++    "//build/config/compiler:no_symbols",
++  ]
++  _snapshot_initializer_remove_configs = filter_include(
++      v8_add_configs,
++      [
++        "//build/config/compiler:*optimize*",
++        "//build/config/compiler:*symbols",
++      ])
++  if (v8_symbol_level == symbol_level) {
++    _snapshot_initializer_remove_configs +=
++        [ "//build/config/compiler:default_symbols" ]
++  }
++}
++
++if (v8_unity_torque_initializers) {
++  action("generate_torque_unity_initializers") {
++    visibility = [ ":*" ]
++    script = "tools/gen_torque_unity.py"
++    deps = [ ":run_torque" ]
++    inputs = []
++    _relative_paths = []
++    foreach(file, torque_files) {
++      filetq = string_replace(file, ".tq", "-tq")
++      inputs += [ "$target_gen_dir/torque-generated/$filetq-csa.cc" ]
++      _relative_paths += [ "$filetq-csa.cc" ]
++    }
++    _shards = [
++      "00", "01", "02", "03", "04", "05", "06", "07",
++      "08", "09", "10", "11", "12", "13", "14", "15",
++    ]
++    outputs = []
++    foreach(shard, _shards) {
++      outputs +=
++          [ "$target_gen_dir/torque-generated/torque_unity_${shard}.cc" ]
++    }
++    # Pass the paths in a response file to keep the command line short.
++    response_file_contents = _relative_paths
++    args = [
++      "--out-dir",
++      rebase_path("$target_gen_dir/torque-generated", root_build_dir),
++      "--shards",
++      "16",
++      "--list-file",
++      "{{response_file_name}}",
++    ]
++  }
++}
++
+ v8_source_set("torque_generated_initializers") {
+   visibility = [ ":*" ]  # Only targets in this file can depend on this.
+ 
+@@ -2364,15 +2434,22 @@ v8_source_set("torque_generated_initializers") {
+   ]
+   foreach(file, torque_files) {
+     filetq = string_replace(file, ".tq", "-tq")
+-    sources += [
+-      "$target_gen_dir/torque-generated/$filetq-csa.cc",
+-      "$target_gen_dir/torque-generated/$filetq-csa.h",
+-    ]
++    sources += [ "$target_gen_dir/torque-generated/$filetq-csa.h" ]
++    if (!v8_unity_torque_initializers) {
++      sources += [ "$target_gen_dir/torque-generated/$filetq-csa.cc" ]
++    }
++  }
++  if (v8_unity_torque_initializers) {
++    deps += [ ":generate_torque_unity_initializers" ]
++    sources += get_target_outputs(":generate_torque_unity_initializers")
+   }
+ 
+   configs = [ ":internal_config" ]
+ 
+-  if (v8_symbol_level > 1) {
++  if (_fast_compile_initializers) {
++    configs += _snapshot_initializer_configs
++    remove_configs = _snapshot_initializer_remove_configs
++  } else if (v8_symbol_level > 1) {
+     # Symbols cause huge compile time on some bigger torque files, see
+     # https://crbug.com/1472715. Thus remove any symbol configs added in v8.gni
+     # and instead add the "minimal_symbols" config.
+@@ -3160,6 +3237,11 @@ v8_source_set("v8_initializers") {
+   }
+ 
+   configs = [ ":internal_config" ]
++
++  if (_fast_compile_initializers) {
++    configs += _snapshot_initializer_configs
++    remove_configs = _snapshot_initializer_remove_configs
++  }
+ }
+ 
+ v8_source_set("v8_init") {
+diff --git a/tools/gen_torque_unity.py b/tools/gen_torque_unity.py
+new file mode 100644
+index 0000000..43701b4
+--- /dev/null
++++ b/tools/gen_torque_unity.py
+@@ -0,0 +1,28 @@
++#!/usr/bin/env python3
++import argparse
++from pathlib import Path
++import shlex
++
++
++def main():
++  parser = argparse.ArgumentParser()
++  parser.add_argument("--out-dir", required=True, type=Path)
++  parser.add_argument("--shards", required=True, type=int)
++  parser.add_argument("--list-file", required=True, type=Path)
++  args = parser.parse_args()
++
++  paths = shlex.split(args.list_file.read_text(encoding="utf-8"))
++  buckets = [[] for _ in range(args.shards)]
++  for index, path in enumerate(paths):
++    buckets[index % args.shards].append(path)
++
++  args.out_dir.mkdir(parents=True, exist_ok=True)
++  for index, items in enumerate(buckets):
++    output = args.out_dir / f"torque_unity_{index:02d}.cc"
++    content = "".join(f'#include "{path}"\n' for path in items)
++    if not output.exists() or output.read_text(encoding="utf-8") != content:
++      output.write_text(content, encoding="utf-8")
++
++
++if __name__ == "__main__":
++  main()
