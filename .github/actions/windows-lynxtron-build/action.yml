@@ -14,6 +14,10 @@ inputs:
     description: Whether to enable the inspector (true/false).
     required: false
     default: 'false'
+  gn-args:
+    description: Extra GN args passed to lynxtron_tools/gn/gn.py.
+    required: false
+    default: ''
   build-target:
     description: Ninja target to build.
     required: false
@@ -93,6 +97,9 @@ runs:
         $gnExtraArgs = @('--gn-args', "lynxtron_prefer_discrete_gpu=$env:PREFER_DISCRETE_GPU use_discrete_gpu=false")
         if ('${{ inputs.enable-inspector }}' -eq 'true') {
           $gnExtraArgs += '--enable-inspector'
+        }
+        if ('${{ inputs.gn-args }}' -ne '') {
+          $gnExtraArgs[1] += ' ${{ inputs.gn-args }}'
         }
         python lynxtron_tools\gn\gn.py --windows-cpu ${{ inputs.build-arch }} @gnExtraArgs
         if ($LASTEXITCODE -ne 0) { throw 'Windows GN generation failed' }
