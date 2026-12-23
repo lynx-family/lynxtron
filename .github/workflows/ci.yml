@@ -100,6 +100,7 @@ jobs:
         uses: ./lynxtron/.github/actions/macos-lynxtron-build
         with:
           build-arch: ${{ matrix.arch }}
+          gn-args: 'is_official_build=false'
   linux-lynxtron-build:
     timeout-minutes: 120
     runs-on: lynx-ubuntu-22.04-medium
@@ -115,6 +116,7 @@ jobs:
         uses: ./lynxtron/.github/actions/linux-lynxtron-build
         with:
           build-arch: ${{ matrix.arch }}
+          gn-args: 'is_official_build=false'
   windows-lynxtron-build:
     timeout-minutes: 120
     runs-on: lynx-windows-2022-large
@@ -137,6 +139,7 @@ jobs:
         uses: ./lynxtron/.github/actions/windows-lynxtron-build
         with:
           build-arch: ${{ matrix.arch }}
+          gn-args: 'is_official_build=false'
       - name: Build Windows CEF webview
         env:
           LYNXTRON_PREFER_DISCRETE_GPU: 'false'
