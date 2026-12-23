@@ -113,6 +113,10 @@ node::Environment* CreateEnvironment(v8::Isolate* isolate,
                                                    exec_args, env_flags);
   if (auto message = try_catch.Message(); !message.IsEmpty()) {
     base::Value::Dict dict;
+    v8::Local<v8::Context> error_context = context;
+    if (error_context.IsEmpty()) {
+      error_context = env ? env->context() : isolate->GetCurrentContext();
+    }
 
     if (std::string str; gin::ConvertFromV8(isolate, message->Get(), &str)) {
       dict.Set("message", std::move(str));
@@ -120,14 +124,23 @@ node::Environment* CreateEnvironment(v8::Isolate* isolate,
 
     if (std::string str; gin::ConvertFromV8(
             isolate, message->GetScriptOrigin().ResourceName(), &str)) {
-      const auto line_num = message->GetLineNumber(context).FromJust();
-      const auto line_str = base::NumberToString(line_num);
-      dict.Set("location", base::StrCat({", at ", str, ":", line_str}));
+      if (int line_num = 0;
+          !error_context.IsEmpty() &&
+          message->GetLineNumber(error_context).To(&line_num)) {
+        const auto line_str = base::NumberToString(line_num);
+        dict.Set("location", base::StrCat({", at ", str, ":", line_str}));
+      } else {
+        dict.Set("location", base::StrCat({", at ", str}));
+      }
     }
 
-    if (std::string str; gin::ConvertFromV8(
-            isolate, message->GetSourceLine(context).ToLocalChecked(), &str)) {
-      dict.Set("source_line", std::move(str));
+    if (!error_context.IsEmpty()) {
+      if (v8::Local<v8::String> source_line;
+          message->GetSourceLine(error_context).ToLocal(&source_line)) {
+        if (std::string str; gin::ConvertFromV8(isolate, source_line, &str)) {
+          dict.Set("source_line", std::move(str));
+        }
+      }
     }
 
     if (auto list = base::ToValueList(args); !std::empty(list)) {
