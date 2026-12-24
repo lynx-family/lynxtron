@@ -23,7 +23,7 @@ describe('LynxWindow lynxGroup', () => {
   it('runs scripts once per BTS context', async function () {
     this.timeout(15000);
     const dir = fs.mkdtempSync(path.join(tmpdir(), 'lynx group-'));
-    const first = path.join(dir, '脚本.js');
+    const first = path.join(dir, 'first.js');
     const second = path.join(dir, 'second.js');
     const open = async (paths: string[], groupId?: string) => {
       const w = new LynxWindow({
