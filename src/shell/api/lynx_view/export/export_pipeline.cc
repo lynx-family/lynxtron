@@ -139,7 +139,8 @@ void ExportPipeline::CaptureNextFrame() {
     return;
   }
   const int64_t timestamp_ns = VideoTimestampNs(frame_index_, options_.fps);
-  const double time_seconds =
+  const double page_time_seconds =
+      options_.start_seconds +
       static_cast<double>(timestamp_ns) / kNanosecondsPerSecond;
   pending_frame_seq_ = base::Uuid::GenerateRandomV4().AsLowercaseString();
   video_frame_timer_.Start(
@@ -154,7 +155,7 @@ void ExportPipeline::CaptureNextFrame() {
           },
           weak_factory_.GetWeakPtr()));
   base::Value::Dict props;
-  props.Set("time", time_seconds);
+  props.Set("time", page_time_seconds);
   props.Set("__frame_id", frame_index_);
   props.Set("seq", pending_frame_seq_);
   auto json = base::WriteJson(props);
