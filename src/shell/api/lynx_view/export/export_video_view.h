@@ -44,6 +44,7 @@ class ExportVideoView final : public lynx::pub::LynxNativeView {
  private:
   struct DecodedFrame;
   class Decoder;
+  enum class AlphaFit { kCover, kContain, kFill };
 
   void OnFrameDecoded(uint64_t revision,
                       std::optional<ExportAudioInput> audio_input,
@@ -54,6 +55,7 @@ class ExportVideoView final : public lynx::pub::LynxNativeView {
   const std::weak_ptr<ExportResourceFetcher> resource_fetcher_;
   std::string source_;
   std::optional<double> target_seconds_ = 0.0;
+  AlphaFit alpha_fit_ = AlphaFit::kCover;
   int width_ = 0;
   int height_ = 0;
   uint64_t node_id_ = 0;

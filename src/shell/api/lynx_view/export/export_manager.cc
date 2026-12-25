@@ -144,19 +144,18 @@ void ExportManager::RegisterNativeModules(lynx_view_builder_t* builder) {
   auto* module = new ExportModule(view_exporter_handlers_);
   lynx_view_builder_register_extension_module(
       builder, "ViewExporter", &ExportModule::Create, false, module);
-  lynx_view_builder_register_native_view(
-      builder, "video",
-      [](void* opaque) -> lynx_native_view_t* {
-        auto* manager = static_cast<ExportManager*>(opaque);
-        if (!manager->lynx_view_) {
-          return nullptr;
-        }
-        auto* video =
-            new ExportVideoView(manager->video_frame_fence_.GetWeakPtr(),
-                                manager->resource_fetcher_);
-        return video->native_view();
-      },
-      this);
+  const auto create_video = [](void* opaque) -> lynx_native_view_t* {
+    auto* manager = static_cast<ExportManager*>(opaque);
+    if (!manager->lynx_view_) {
+      return nullptr;
+    }
+    auto* video = new ExportVideoView(manager->video_frame_fence_.GetWeakPtr(),
+                                      manager->resource_fetcher_);
+    return video->native_view();
+  };
+  lynx_view_builder_register_native_view(builder, "video", create_video, this);
+  lynx_view_builder_register_native_view(builder, "x-alpha-video", create_video,
+                                         this);
 }
 
 void ExportManager::SetViewExporterHandlers(ViewExporterHandlers handlers) {
