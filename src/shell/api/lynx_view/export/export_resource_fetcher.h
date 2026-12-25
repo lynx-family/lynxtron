@@ -5,6 +5,7 @@
 #ifndef LYNXTRON_SHELL_API_LYNX_VIEW_EXPORT_EXPORT_RESOURCE_FETCHER_H_
 #define LYNXTRON_SHELL_API_LYNX_VIEW_EXPORT_EXPORT_RESOURCE_FETCHER_H_
 
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -25,14 +26,18 @@ class ExportResourceFetcher final
   std::string InterceptUrl(const std::string& origin_url,
                            bool should_decode) override;
 
-  // An empty directory clears the media root.
-  bool SetMediaRoot(const base::FilePath& media_directory);
+  // Empty paths disable their respective lookup. Returns an error message on
+  // failure without changing the active configuration.
+  std::string Configure(const base::FilePath& media_directory,
+                        const base::FilePath& mapping_file);
   // Returns an empty path if the URL does not resolve to a local media file.
   base::FilePath ResolveMediaPath(std::string_view url);
 
  private:
-  base::Lock media_root_lock_;
-  base::FilePath media_root_ GUARDED_BY(media_root_lock_);
+  base::Lock resources_lock_;
+  base::FilePath media_root_ GUARDED_BY(resources_lock_);
+  std::map<std::string, base::FilePath> resource_mapping_
+      GUARDED_BY(resources_lock_);
 };
 
 }  // namespace lynxtron

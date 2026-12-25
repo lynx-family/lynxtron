@@ -427,16 +427,15 @@ void ExportVideoView::PrepareFrame(bool collect_audio,
     return;
   }
   std::string source = source_;
-  if (url::FindAndCompareScheme(source_, "media", nullptr)) {
-    auto fetcher = resource_fetcher_.lock();
-    const base::FilePath path =
-        fetcher ? fetcher->ResolveMediaPath(source_) : base::FilePath();
-    if (path.empty()) {
-      LOG(ERROR) << "Cannot resolve export video URL: " << source_;
-      std::move(done).Run(false, std::nullopt);
-      return;
-    }
+  auto fetcher = resource_fetcher_.lock();
+  const base::FilePath path =
+      fetcher ? fetcher->ResolveMediaPath(source_) : base::FilePath();
+  if (!path.empty()) {
     source = path.AsUTF8Unsafe();
+  } else if (url::FindAndCompareScheme(source_, "media", nullptr)) {
+    LOG(ERROR) << "Cannot resolve export video URL: " << source_;
+    std::move(done).Run(false, std::nullopt);
+    return;
   }
   std::optional<ExportAudioInput> audio_input;
   if (collect_audio) {
