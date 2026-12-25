@@ -737,6 +737,7 @@ source_set("lynxtron_lib") {
       deps += [
         ":export_script",
         "//src/shell/lynx/resource_fetcher:file_resource_loader",
+        "//third_party/zlib/google:zip",
         lynxtron_export_media_writer,
       ]
       sources += [

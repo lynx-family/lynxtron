@@ -6,11 +6,16 @@
 #define LYNXTRON_SHELL_API_LYNX_VIEW_EXPORT_EXPORT_AUDIO_INPUT_H_
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "base/functional/callback_forward.h"
+
+namespace base {
+class ScopedTempDir;
+}
 
 namespace lynxtron {
 
@@ -22,6 +27,8 @@ struct ExportAudioInput {
   uint64_t node_id = 0;
   uint64_t source_generation = 0;
   std::string resolved_source;
+  // Keeps an extracted video available to the audio decoder.
+  std::shared_ptr<const base::ScopedTempDir> source_directory;
   double source_time_seconds = 0;
   // Zero point of the video clock, or the audio clock for audio-only sources.
   // Measured in 1/kExportAudioSampleRate units.
