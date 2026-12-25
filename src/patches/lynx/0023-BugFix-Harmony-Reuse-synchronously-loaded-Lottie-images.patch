@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynxtron Authors <scripts@lynxtron>
+Date: Fri, 25 Dec 2026 12:08:36 +0800
+Subject: [PATCH] [BugFix][Harmony] Reuse synchronously loaded Lottie images
+
+Harmony local-file loaders can finish inline on the UI thread.
+FetchPromiseImage otherwise creates an empty placeholder after completion,
+leaving Lottie without drawable image data. Recheck the image cache after
+starting the request and reuse the completed image on Harmony.
+
+Keep asynchronous loading and all other platforms unchanged.
+---
+ clay/ui/resource/image_resource_fetcher.cc | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/clay/ui/resource/image_resource_fetcher.cc b/clay/ui/resource/image_resource_fetcher.cc
+index 2ab06e385e6563747947e996b6d381e4be9bd770..f8cf6d5b8f1363e108e8474dcce6c58bd78101e7 100644
+--- a/clay/ui/resource/image_resource_fetcher.cc
++++ b/clay/ui/resource/image_resource_fetcher.cc
+@@ -6,6 +6,7 @@
+
+ #include "base/include/fml/time/time_point.h"
+ #include "base/include/md5.h"
++#include "build/build_config.h"
+ #include "clay/gfx/image/image_descriptor.h"
+ #include "clay/net/loader/resource_loader.h"
+ #include "clay/net/loader/resource_loader_factory.h"
+@@ -195,6 +196,16 @@ std::unique_ptr<ImageResource> ImageResourceFetcher::FetchPromiseImage(
+                           use_texture_backend, false, false, need_redirect,
+                           false, use_promise, false);
+
++#if defined(OS_HARMONY)
++  // Local-file loaders may complete inline. Reuse that completed image instead
++  // of returning a new empty placeholder that will never receive its data.
++  image_resource =
++      image_manager_->GetImageResourceFromCache(cache_identifier);
++  if (image_resource) {
++    return image_resource;
++  }
++#endif
++
+   // create a clay::Image without actual data in it, when download finished,
+   // put the download data to the image.
+   auto image = image_manager_->CreateAndCacheImage(
