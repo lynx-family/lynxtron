@@ -42,6 +42,7 @@
 #include "shell/common/node_includes.h"
 #include "shell/common/options_switches.h"
 #include "shell/common/thread_restrictions.h"
+#include "ui/gfx/geometry/size_conversions.h"
 #include "url/gurl.h"
 
 #if BUILDFLAG(IS_WIN)
@@ -242,6 +243,20 @@ LynxContentMetrics GetLynxContentMetrics(NativeWindow* window) {
   return {.width = width,
           .height = height,
           .device_pixel_ratio = device_pixel_ratio};
+}
+
+bool PrepareWindowlessTemplateLoad(WindowlessManager* manager,
+                                   NativeWindow* window,
+                                   const gin_helper::Dictionary& options,
+                                   std::string& global_props) {
+  if (!manager) {
+    return true;
+  }
+  const auto metrics = GetLynxContentMetrics(window);
+  const auto pixel_size = gfx::ToRoundedSize(
+      gfx::SizeF(metrics.width * metrics.device_pixel_ratio,
+                 metrics.height * metrics.device_pixel_ratio));
+  return manager->OnTemplateLoad(options, pixel_size, global_props);
 }
 
 void SyncLynxViewport(LynxView* lynx_view, const LynxContentMetrics& metrics) {
@@ -768,14 +783,17 @@ bool LynxWindow::LoadFile(const std::string& path, gin::Arguments* args) {
   if (!props_json.has_value()) {
     return false;
   }
-  if (windowless_manager_ &&
-      !windowless_manager_->OnTemplateLoad(export_options)) {
+  if (global_props.IsEmptyObject()) {
+    props_json->clear();
+  }
+  if (!PrepareWindowlessTemplateLoad(windowless_manager_.get(), window_.get(),
+                                     export_options, *props_json)) {
     return false;
   }
 
   SetTemplateResourceBaseFromFile(local_path);
   lynx_view_->LoadFile(local_path.AsUTF8Unsafe(), data_json.value(),
-                       global_props.IsEmptyObject() ? "" : props_json.value());
+                       *props_json);
   return true;
 }
 
@@ -817,14 +835,16 @@ bool LynxWindow::LoadUrl(const std::string& url, gin::Arguments* args) {
   if (!props_json.has_value()) {
     return false;
   }
-  if (windowless_manager_ &&
-      !windowless_manager_->OnTemplateLoad(export_options)) {
+  if (global_props.IsEmpty()) {
+    props_json->clear();
+  }
+  if (!PrepareWindowlessTemplateLoad(windowless_manager_.get(), window_.get(),
+                                     export_options, *props_json)) {
     return false;
   }
 
   SetTemplateResourceBaseFromUrl(url);
-  lynx_view_->LoadURL(url, data_json.value(),
-                      global_props.IsEmpty() ? "" : props_json.value());
+  lynx_view_->LoadURL(url, data_json.value(), *props_json);
   return true;
 }
 
@@ -860,15 +880,17 @@ bool LynxWindow::LoadBundle(gin::Arguments* args) {
   if (!props_json.has_value()) {
     return false;
   }
-  if (windowless_manager_ &&
-      !windowless_manager_->OnTemplateLoad(export_options)) {
+  if (global_props.IsEmpty()) {
+    props_json->clear();
+  }
+  if (!PrepareWindowlessTemplateLoad(windowless_manager_.get(), window_.get(),
+                                     export_options, *props_json)) {
     return false;
   }
 
   current_resource_base_url_.reset();
   current_resource_base_is_file_ = false;
-  lynx_view_->LoadBundle(wrapper->GetImpl(), data_json.value(),
-                         global_props.IsEmpty() ? "" : props_json.value());
+  lynx_view_->LoadBundle(wrapper->GetImpl(), data_json.value(), *props_json);
   return true;
 }
 

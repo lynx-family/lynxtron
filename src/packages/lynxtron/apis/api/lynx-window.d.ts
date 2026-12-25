@@ -306,7 +306,11 @@ export type ExportOptions = {
   /** Path to a JSON file containing a `resource_mapping` URL-to-file map. */
   resource_mapping?: string;
 } & (
-  | { export_mode: 'picture' }
+  | {
+      export_mode: 'picture';
+      /** Export a Canvas snapshot by default, or the composed view with 'ui'. */
+      picture_mode?: 'canvas' | 'ui';
+    }
   | {
       export_mode: 'video';
       /** Positive integer frames per second. */

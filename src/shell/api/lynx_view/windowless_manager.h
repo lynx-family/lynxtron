@@ -14,6 +14,10 @@
 
 struct lynx_view_builder_t;
 
+namespace gfx {
+class Size;
+}
+
 namespace gin_helper {
 class Dictionary;
 }  // namespace gin_helper
@@ -54,7 +58,11 @@ class WindowlessManager {
     return nullptr;
   }
   virtual void OnFirstScreen() {}
-  virtual bool OnTemplateLoad(const gin_helper::Dictionary&) { return true; }
+  virtual bool OnTemplateLoad(const gin_helper::Dictionary&,
+                              const gfx::Size&,
+                              std::string&) {
+    return true;
+  }
   virtual void OnReceivedError(int, std::string_view) {}
 
   void SetExportCompletionCallback(ExportCompletionCallback callback) {
