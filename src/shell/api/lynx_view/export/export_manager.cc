@@ -9,11 +9,16 @@
 #include <string>
 #include <utility>
 
+#include "base/base64.h"
 #include "base/check.h"
 #include "base/files/file_util.h"
+#include "base/files/important_file_writer.h"
 #include "base/functional/bind.h"
+#include "base/json/json_reader.h"
+#include "base/json/json_writer.h"
 #include "base/logging.h"
 #include "base/task/bind_post_task.h"
+#include "base/task/thread_pool.h"
 #include "base/time/time.h"
 #include "base/uuid.h"
 #include "shell/api/lynx_view/export/export_media_writer.h"
@@ -24,8 +29,37 @@
 #include "shell/common/gin_helper/dictionary.h"
 #include "shell/common/gin_helper/error_thrower.h"
 #include "shell/common/global_thread.h"
+#include "ui/gfx/geometry/size.h"
 
 namespace lynxtron {
+namespace {
+
+constexpr std::string_view kCanvasPictureChannel = "pictureExport";
+
+std::string WriteCanvasPicture(const base::FilePath& output_path,
+                               std::string data_url) {
+  constexpr std::string_view kPrefix = "data:image/png;base64,";
+  std::string png;
+  if (!std::string_view(data_url).starts_with(kPrefix) ||
+      !base::Base64Decode(std::string_view(data_url).substr(kPrefix.size()),
+                          &png)) {
+    return "Invalid Canvas PNG data URL";
+  }
+
+  constexpr std::string_view kPngHeader("\x89PNG\r\n\x1a\n\0\0\0\rIHDR", 16);
+  constexpr std::string_view kPngEnd("\0\0\0\0IEND\xae\x42\x60\x82", 12);
+  if (png.size() < 45 || !std::string_view(png).starts_with(kPngHeader) ||
+      !std::string_view(png).ends_with(kPngEnd)) {
+    return "Invalid Canvas PNG";
+  }
+
+  if (!base::ImportantFileWriter::WriteFileAtomically(output_path, png)) {
+    return "Could not write Canvas PNG";
+  }
+  return {};
+}
+
+}  // namespace
 
 std::unique_ptr<WindowlessManager> CreateExportWindowlessManager() {
   return ExportManager::Create();
@@ -139,6 +173,18 @@ void ExportManager::SetViewExporterHandlers(ViewExporterHandlers handlers) {
         }
       },
       weak_factory_.GetWeakPtr(), std::move(handlers.ack));
+  handlers.report = base::BindRepeating(
+      [](base::WeakPtr<ExportManager> manager,
+         const decltype(ViewExporterHandlers::report)& report,
+         std::string channel, std::string json) {
+        if (manager && !manager->canvas_capture_id_.empty() &&
+            channel == kCanvasPictureChannel) {
+          manager->OnCanvasPictureReport(json);
+        } else if (report) {
+          report.Run(std::move(channel), std::move(json));
+        }
+      },
+      weak_factory_.GetWeakPtr(), std::move(handlers.report));
   *view_exporter_handlers_ = std::move(handlers);
 }
 
@@ -151,7 +197,8 @@ void ExportManager::OnLynxViewCreated(LynxView* view) {
 
 void ExportManager::OnFirstScreen() {
   DCHECK_CURRENTLY_ON(GlobalThread::UI);
-  if (!lynx_view_ || first_screen_ready_ || initial_draw_pending_) {
+  if (!lynx_view_ || !canvas_capture_id_.empty() || first_screen_ready_ ||
+      initial_draw_pending_) {
     return;
   }
   initial_draw_pending_ = true;
@@ -159,7 +206,9 @@ void ExportManager::OnFirstScreen() {
       &ExportManager::OnInitialDrawComplete, weak_factory_.GetWeakPtr()));
 }
 
-bool ExportManager::OnTemplateLoad(const gin_helper::Dictionary& options) {
+bool ExportManager::OnTemplateLoad(const gin_helper::Dictionary& options,
+                                   const gfx::Size& pixel_size,
+                                   std::string& global_props) {
   DCHECK_CURRENTLY_ON(GlobalThread::UI);
   if (export_options_) {
     LOG(ERROR) << "Cannot load another template during an explicit export";
@@ -195,6 +244,16 @@ bool ExportManager::OnTemplateLoad(const gin_helper::Dictionary& options) {
   }
   ExportPipeline::Options request;
   request.output_path = base::FilePath::FromUTF8Unsafe(output_path);
+  std::string picture_mode = "canvas";
+  if (options.Has("picture_mode")) {
+    if (mode != "picture" || !options.Get("picture_mode", &picture_mode) ||
+        (picture_mode != "canvas" && picture_mode != "ui")) {
+      thrower.ThrowTypeError(
+          "Export picture_mode must be 'canvas' or 'ui' and requires "
+          "export_mode 'picture'");
+      return false;
+    }
+  }
   if (mode == "video") {
     request.mode = ExportPipeline::Mode::kVideo;
     double duration;
@@ -248,14 +307,90 @@ bool ExportManager::OnTemplateLoad(const gin_helper::Dictionary& options) {
     }
     return false;
   }
+  if (mode == "picture" && picture_mode == "canvas") {
+    if (pixel_size.IsEmpty()) {
+      thrower.ThrowTypeError("Canvas export requires a positive picture size");
+      return false;
+    }
+    auto props = base::JSONReader::ReadDict(
+        global_props.empty() ? std::string_view("{}")
+                             : std::string_view(global_props),
+        base::JSON_PARSE_RFC);
+    if (!props) {
+      thrower.ThrowTypeError("Canvas export globalProps must be a JSON object");
+      return false;
+    }
+    auto id = base::Uuid::GenerateRandomV4().AsLowercaseString();
+    base::Value::Dict capture;
+    capture.Set("id", id);
+    capture.Set("width", pixel_size.width());
+    capture.Set("height", pixel_size.height());
+    props->Set("canvasCapture", std::move(capture));
+    auto json = base::WriteJson(*props);
+    if (!json) {
+      thrower.ThrowError("Cannot serialize Canvas export globalProps");
+      return false;
+    }
+    global_props = std::move(*json);
+    canvas_capture_id_ = std::move(id);
+  }
   template_load_started_ = true;
   export_options_ = std::move(request);
   export_startup_timer_.Start(
       FROM_HERE, base::Seconds(5),
       base::BindOnce(
           &ExportManager::FailExportStartup, weak_factory_.GetWeakPtr(),
-          std::string_view("Timed out waiting for the initial composite")));
+          canvas_capture_id_.empty()
+              ? std::string_view("Timed out waiting for the initial composite")
+              : std::string_view("Timed out waiting for a Canvas snapshot")));
   return true;
+}
+
+void ExportManager::OnCanvasPictureReport(const std::string& json) {
+  DCHECK_CURRENTLY_ON(GlobalThread::UI);
+  if (!export_options_ || canvas_write_pending_) {
+    return;
+  }
+  auto report = base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
+  const auto* id = report ? report->FindString("id") : nullptr;
+  if (!id || *id != canvas_capture_id_) {
+    return;
+  }
+  if (const auto* error = report->FindString("error");
+      error && !error->empty()) {
+    FinishCanvasPicture(*error);
+    return;
+  }
+  auto* data_url = report->FindString("dataUrl");
+  if (!data_url) {
+    FinishCanvasPicture("Canvas snapshot did not include PNG data");
+    return;
+  }
+
+  export_startup_timer_.Stop();
+  canvas_write_pending_ = true;
+  if (!base::ThreadPool::PostTaskAndReplyWithResult(
+          FROM_HERE, {base::MayBlock()},
+          base::BindOnce(&WriteCanvasPicture, export_options_->output_path,
+                         std::move(*data_url)),
+          base::BindOnce(&ExportManager::FinishCanvasPicture,
+                         weak_factory_.GetWeakPtr()))) {
+    FinishCanvasPicture("Could not schedule Canvas PNG write");
+  }
+}
+
+void ExportManager::FinishCanvasPicture(const std::string& error) {
+  DCHECK_CURRENTLY_ON(GlobalThread::UI);
+  export_startup_timer_.Stop();
+  canvas_write_pending_ = false;
+  const auto output_path = export_options_->output_path.AsUTF8Unsafe();
+  export_options_.reset();
+  if (error.empty()) {
+    LOG(INFO) << "Export wrote " << output_path;
+  } else {
+    LOG(ERROR) << error << ": " << output_path;
+  }
+  NotifyExportComplete(output_path, error);
 }
 
 std::shared_ptr<lynx::pub::LynxGenericResourceFetcher>
@@ -275,7 +410,7 @@ void ExportManager::OnReceivedError(int error_code, std::string_view message) {
 
 void ExportManager::FailExportStartup(std::string_view reason) {
   DCHECK_CURRENTLY_ON(GlobalThread::UI);
-  if (!export_options_ || pipeline_) {
+  if (!export_options_ || pipeline_ || canvas_write_pending_) {
     return;
   }
   export_startup_timer_.Stop();

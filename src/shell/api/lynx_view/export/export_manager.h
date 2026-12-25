@@ -41,7 +41,9 @@ class ExportManager final : public WindowlessManager {
   void SetViewExporterHandlers(ViewExporterHandlers handlers);
   void OnLynxViewCreated(LynxView* view) override;
   void OnFirstScreen() override;
-  bool OnTemplateLoad(const gin_helper::Dictionary& options) override;
+  bool OnTemplateLoad(const gin_helper::Dictionary& options,
+                      const gfx::Size& pixel_size,
+                      std::string& global_props) override;
   void OnReceivedError(int error_code, std::string_view message) override;
   std::shared_ptr<lynx::pub::LynxGenericResourceFetcher> resource_fetcher()
       const override;
@@ -56,6 +58,8 @@ class ExportManager final : public WindowlessManager {
   void OnExportComplete(ExportPipeline::CompletionCallback on_complete,
                         ExportPipeline::Result result);
   void FailExportStartup(std::string_view reason);
+  void OnCanvasPictureReport(const std::string& json);
+  void FinishCanvasPicture(const std::string& error);
   void ReportExportResult(const base::FilePath& output_path,
                           bool explicit_export,
                           ExportPipeline::Result result);
@@ -70,6 +74,8 @@ class ExportManager final : public WindowlessManager {
   bool template_load_started_ = false;
   bool export_startup_failed_ = false;
   std::optional<ExportPipeline::Options> export_options_;
+  std::string canvas_capture_id_;
+  bool canvas_write_pending_ = false;
   base::OneShotTimer export_startup_timer_;
   std::shared_ptr<ExportVSyncMonitor> vsync_monitor_;
   std::shared_ptr<ViewExporterHandlers> view_exporter_handlers_;
