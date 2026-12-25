@@ -167,7 +167,7 @@ bool ExportManager::OnTemplateLoad(const gin_helper::Dictionary& options) {
   }
 
   if (options.IsEmpty()) {
-    resource_fetcher_->SetMediaRoot({});
+    resource_fetcher_->Configure({}, {});
     template_load_started_ = true;
     return true;
   }
@@ -229,7 +229,23 @@ bool ExportManager::OnTemplateLoad(const gin_helper::Dictionary& options) {
     thrower.ThrowTypeError("Export media must be a directory path");
     return false;
   }
-  if (!resource_fetcher_->SetMediaRoot(base::FilePath::FromUTF8Unsafe(media))) {
+  std::string resource_mapping;
+  if (options.Has("resource_mapping") &&
+      (!options.Get("resource_mapping", &resource_mapping) ||
+       resource_mapping.empty() ||
+       resource_mapping.find('\0') != std::string::npos)) {
+    thrower.ThrowTypeError("Export resource_mapping must be a JSON file path");
+    return false;
+  }
+  const std::string resource_error = resource_fetcher_->Configure(
+      base::FilePath::FromUTF8Unsafe(media),
+      base::FilePath::FromUTF8Unsafe(resource_mapping));
+  if (!resource_error.empty()) {
+    if (resource_mapping.empty()) {
+      LOG(ERROR) << resource_error;
+    } else {
+      thrower.ThrowError(resource_error);
+    }
     return false;
   }
   template_load_started_ = true;

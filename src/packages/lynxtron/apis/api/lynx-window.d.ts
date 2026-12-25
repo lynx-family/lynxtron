@@ -303,6 +303,8 @@ export type ExportOptions = {
   with_audio?: boolean;
   /** Local directory for `media://` resources. */
   media?: string;
+  /** Path to a JSON file containing a `resource_mapping` URL-to-file map. */
+  resource_mapping?: string;
 } & (
   | { export_mode: 'picture' }
   | {
