@@ -264,6 +264,13 @@ bool ExportManager::OnTemplateLoad(const gin_helper::Dictionary& options,
           "a finite positive duration in seconds");
       return false;
     }
+    if (options.Has("start") &&
+        (!options.Get("start", &request.start_seconds) ||
+         !std::isfinite(request.start_seconds) || request.start_seconds < 0)) {
+      thrower.ThrowTypeError(
+          "Export start must be a finite non-negative number");
+      return false;
+    }
     const double frame_count = std::ceil(duration * request.fps);
     if (frame_count > std::numeric_limits<int>::max()) {
       thrower.ThrowTypeError("Export requests too many frames");

@@ -315,6 +315,8 @@ export type ExportOptions = {
       export_mode: 'video';
       /** Positive integer frames per second. */
       fps: number;
+      /** Start time on the page timeline, in seconds. Defaults to 0. */
+      start?: number;
       /** Duration in seconds. */
       duration: number;
     }

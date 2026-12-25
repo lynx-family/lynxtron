@@ -41,6 +41,7 @@ class ExportPipeline {
     base::FilePath output_path;
     int fps = 0;
     int frame_count = 0;
+    double start_seconds = 0;
     bool with_audio = true;
   };
 
