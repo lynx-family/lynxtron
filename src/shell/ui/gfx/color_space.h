@@ -18,15 +18,11 @@
 #include "build/build_config.h"
 #include "skia/ext/skcolorspace_trfn.h"
 #include "third_party/abseil-cpp/absl/types/optional.h"
-#include "third_party/skia/include/core/SkRefCnt.h"
 #include "ui/gfx/color_space_export.h"
 
 struct skcms_Matrix3x3;
 struct skcms_TransferFunction;
-class SkColorSpace;
-class SkM44;
 struct SkColorSpacePrimaries;
-enum SkYUVColorSpace : int;
 
 // These forward declarations are used to give IPC code friend access to private
 // fields of gfx::ColorSpace for the purpose of serialization and
@@ -180,8 +176,6 @@ class COLOR_SPACE_EXPORT ColorSpace {
              const skcms_TransferFunction* cunstom_transfer_fn,
              bool is_hdr = false);
 
-  explicit ColorSpace(const SkColorSpace& sk_color_space, bool is_hdr = false);
-
   // Returns true if this is not the default-constructor object.
   bool IsValid() const;
 
@@ -325,31 +319,15 @@ class COLOR_SPACE_EXPORT ColorSpace {
   // the caller but replacing the matrix and range with the given values.
   ColorSpace GetWithMatrixAndRange(MatrixID matrix, RangeID range) const;
 
-  // This will return nullptr for non-RGB spaces, spaces with non-FULL
-  // range, unspecified spaces, and spaces that require but are not provided
-  // and SDR white level.
-  sk_sp<SkColorSpace> ToSkColorSpace(
-      absl::optional<float> sdr_white_level = absl::nullopt) const;
-
   // Return a GLcolorSpace value that is valid for the lifetime of |this|. This
   // function is used to serialize ColorSpace objects across the GPU command
   // buffer.
   const _GLcolorSpace* AsGLColorSpace() const;
 
-  // For YUV color spaces, return the closest SkYUVColorSpace. Returns true if a
-  // close match is found. Otherwise, leaves *out unchanged and returns false.
-  // If |matrix_id| is MatrixID::BT2020_NCL and |bit_depth| is provided, a bit
-  // depth appropriate SkYUVColorSpace will be provided.
-  bool ToSkYUVColorSpace(int bit_depth, SkYUVColorSpace* out) const;
-  bool ToSkYUVColorSpace(SkYUVColorSpace* out) const {
-    return ToSkYUVColorSpace(kDefaultBitDepth, out);
-  }
-
   // Return the RGB and whitepoint coordinates of the ColorSpace's
   // chromaticity. Assumes D65 whitepoint in the case of a custom PrimaryID.
   SkColorSpacePrimaries GetPrimaries() const;
   void GetPrimaryMatrix(skcms_Matrix3x3* to_XYZD50) const;
-  SkM44 GetPrimaryMatrix() const;
 
   // Retrieve the parametric transfer function for this color space. Returns
   // false if none is available, or if `sdr_white_level` is required but
@@ -364,14 +342,6 @@ class COLOR_SPACE_EXPORT ColorSpace {
   // Returns the parameters for a PIECEWISE_HDR transfer function. See
   // CreatePiecewiseHDR for parameter meanings.
   bool GetPiecewiseHDRParams(float* sdr_point, float* hdr_level) const;
-
-  // Returns the transfer matrix for |bit_depth|. For most formats, this is the
-  // RGB to YUV matrix.
-  SkM44 GetTransferMatrix(int bit_depth) const;
-
-  // Returns the range adjust matrix that converts from |range_| to full range
-  // for |bit_depth|.
-  SkM44 GetRangeAdjustMatrix(int bit_depth) const;
 
   // Returns the current primary ID.
   // Note: if SetCustomPrimaries() has been used, the primary ID returned

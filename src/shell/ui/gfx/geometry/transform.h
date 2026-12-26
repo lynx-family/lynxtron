@@ -19,7 +19,6 @@
 #include <optional>
 #include <string>
 
-#include "base/component_export.h"
 #include "base/containers/span.h"
 #include "ui/gfx/geometry/axis_transform2d.h"
 #include "ui/gfx/geometry/matrix44.h"
@@ -52,7 +51,7 @@ struct DecomposedTransform;
 //   in the method comments.
 // - On assignment, the new matrix will keep the choice of the rhs matrix.
 //
-class COMPONENT_EXPORT(GEOMETRY_SKIA) Transform {
+class Transform {
  public:
   constexpr Transform() : axis_2d_() {}
 

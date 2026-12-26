@@ -8,6 +8,7 @@
 
 #include "shell/api/api_native_image.h"
 
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
@@ -39,8 +40,7 @@
 #include "shell/common/node_util.h"
 #include "shell/common/skia_util.h"
 #include "shell/common/thread_restrictions.h"
-#include "third_party/skia/include/core/SkBitmap.h"
-#include "third_party/skia/include/core/SkImageInfo.h"
+#include "skia/core/sk_bitmap.h"
 #include "ui/gfx/codec/jpeg_codec.h"
 #include "ui/gfx/codec/png_codec.h"
 #include "ui/gfx/geometry/rect.h"
@@ -515,17 +515,20 @@ gin_helper::Handle<NativeImage> NativeImage::CreateFromBitmap(
   }
 
   auto info = SkImageInfo::MakeN32(width, height, kPremul_SkAlphaType);
-  auto size_bytes = info.computeMinByteSize();
+  const size_t size_bytes = info.computeMinByteSize();
 
   const auto buffer_data = lynxtron::Buffer::as_byte_span(buffer);
-  if (size_bytes != buffer_data.size()) {
+  if (size_bytes == 0 || size_bytes == std::numeric_limits<size_t>::max() ||
+      size_bytes != buffer_data.size()) {
     thrower.ThrowError("invalid buffer size");
     return {};
   }
 
   SkBitmap bitmap;
-  bitmap.allocN32Pixels(width, height, false);
-  bitmap.writePixels({info, buffer_data.data(), bitmap.rowBytes()});
+  if (!bitmap.tryAllocN32Pixels(width, height, false) ||
+      !bitmap.writePixels({info, buffer_data.data(), bitmap.rowBytes()})) {
+    return CreateEmpty(thrower.isolate());
+  }
 
   const float scale_factor = options.ValueOrDefault("scaleFactor", 1.0F);
   gfx::ImageSkia image_skia =
