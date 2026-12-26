@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynxtron Scripts <scripts@lynxtron>
+Date: Fri, 25 Dec 2026 12:00:00 +0800
+Subject: [PATCH] [BugFix][Build] Share Chromium Highway with Skity
+
+Use Chromium's Highway headers and library instead of compiling Skity's
+bundled copy into the same binary. Keep the public include paths aligned
+with the linked implementation on macOS, Windows and Linux.
+
+---
+diff --git a/clay/third_party/skity/BUILD.gn b/clay/third_party/skity/BUILD.gn
+index c5178edba..4fe1ea49e 100644
+--- a/clay/third_party/skity/BUILD.gn
++++ b/clay/third_party/skity/BUILD.gn
+@@ -32,6 +32,14 @@ config("skity_config") {
+   include_dirs += wgsl_cross_include_dirs
+   include_dirs += pugixml_static_include_dirs
+
++  # Share Chromium's Highway implementation and headers with Skity.
++  include_dirs -= filter_include(include_dirs,
++                                 [
++                                   "*third_party/highway",
++                                   "*third_party/highway/*",
++                                 ])
++  include_dirs += [ "//third_party/highway/src" ]
++
+   libs = []
+   libs += wgsl_cross_link_libs
+   libs += pugixml_static_link_libs
+@@ -105,4 +113,9 @@ source_set("skity_lib") {
+   }
+
+   public_configs = [ ":skity_config" ]
++
++  # CMake includes the bundled Highway sources in skity_sources. Compiling
++  # them here would duplicate the implementation already linked by Chromium.
++  sources -= filter_include(sources, [ "*third_party/highway/*" ])
++  deps += [ "//third_party/highway:libhwy" ]
+ }
