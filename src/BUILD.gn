@@ -842,8 +842,6 @@ source_set("lynxtron_lib") {
       "WebKit.framework",
       "UserNotifications.framework",
     ]
-
-    weak_frameworks = [ "QuickLookThumbnailing.framework" ]
   }
 
   if (is_linux) {
