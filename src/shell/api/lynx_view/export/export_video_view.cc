@@ -486,8 +486,7 @@ class ExportVideoView::Decoder {
   }
 
   bool Open(const std::string& source) {
-    const AVInputFormat* input_format =
-        alpha_ ? av_find_input_format("mov") : nullptr;
+    auto* input_format = alpha_ ? av_find_input_format("mov") : nullptr;
     if (alpha_ && !input_format) {
       return false;
     }
