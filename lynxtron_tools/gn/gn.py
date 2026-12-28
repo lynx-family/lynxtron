@@ -55,6 +55,10 @@ def get_default_gn_args(is_debug, enable_enlarge_stack, enable_inspector):
   gn_args += 'enable_napi_binding=true '
   if enable_inspector:
     gn_args += 'enable_inspector=true '
+    gn_args += 'enable_recorder=true '
+    gn_args += 'enable_testbench_recorder=true '
+    if get_current_os() in ('mac', 'linux'):
+      gn_args += 'enable_testbench_replay=true '
   else:
     gn_args += 'enable_inspector=false '
   gn_args += 'jsengine_type="v8" '

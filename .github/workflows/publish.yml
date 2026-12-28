@@ -445,7 +445,7 @@ jobs:
         with:
           build-arch: ${{ matrix.arch }}
           enable-inspector: 'true'
-          gn-args: symbol_level=1 enable_testbench_replay=true
+          gn-args: symbol_level=1
       - name: Package Linux binary (DevTool)
         shell: bash
         run: |
