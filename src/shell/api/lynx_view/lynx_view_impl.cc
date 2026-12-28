@@ -287,6 +287,18 @@ void LynxViewImpl::SendGlobalEvent(const std::string& event,
   lynx_view_->SendGlobalEvent(event, json);
 }
 
+void LynxViewImpl::SendTouchEvent(const std::string& name,
+                                  int32_t tag,
+                                  float x,
+                                  float y,
+                                  float client_x,
+                                  float client_y,
+                                  float page_x,
+                                  float page_y) {
+  lynx_view_->SendTouchEvent(name, tag, x, y, client_x, client_y, page_x,
+                             page_y);
+}
+
 void LynxViewImpl::ReloadTemplate(const std::string& data,
                                   const std::string& global_props) {
   lynx_view_->ReloadTemplate(

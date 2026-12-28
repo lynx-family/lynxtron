@@ -26,6 +26,15 @@ export interface LynxPreference {
   preload?: string;
 }
 
+export interface LynxTouchEventCoordinates {
+  x?: number;
+  y?: number;
+  clientX?: number;
+  clientY?: number;
+  pageX?: number;
+  pageY?: number;
+}
+
 export interface LynxWindowConstructorOptions {
   /**
    * Window's width in pixels. Default is `800`.
@@ -467,4 +476,17 @@ export declare class LynxWindow extends BaseWindow {
    * `(...args) => { }`
    */
   sendGlobalEvent(eventName: string, ...args: any[]): boolean;
+
+  /**
+   * Ask Lynx to dispatch a synthetic event (for example, `tap`) to the node
+   * with the given internal tag. Coordinates are event data and do not affect
+   * target selection. Each omitted coordinate defaults to zero.
+   * Returns false if the Lynx view is unavailable. A true result does not
+   * confirm that the target node handled the event.
+   */
+  sendTouchEvent(
+    eventName: string,
+    tag: number,
+    coordinates?: LynxTouchEventCoordinates
+  ): boolean;
 }

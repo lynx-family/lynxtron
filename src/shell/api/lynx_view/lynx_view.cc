@@ -74,6 +74,17 @@ void LynxView::SendGlobalEvent(const std::string& event,
   impl_->SendGlobalEvent(event, json);
 }
 
+void LynxView::SendTouchEvent(const std::string& name,
+                              int32_t tag,
+                              float x,
+                              float y,
+                              float client_x,
+                              float client_y,
+                              float page_x,
+                              float page_y) {
+  impl_->SendTouchEvent(name, tag, x, y, client_x, client_y, page_x, page_y);
+}
+
 void LynxView::UpdateData(const std::string& data,
                           const std::string& global_props) {
   impl_->UpdateData(data, global_props);
