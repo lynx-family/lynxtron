@@ -13,3 +13,4 @@
 0019-BugFix-Linux-Export-VsyncWaiterService-Create-from-host.patch
 0021-Feature-Harmony-Track-modifier-keys-for-event-reporting.patch
 0023-BugFix-Harmony-Reuse-synchronously-loaded-Lottie-images.patch
+0024-BugFix-Harmony-Consume-hidden-Canvas-frames-before-raster.patch
