@@ -4,8 +4,10 @@
 
 #include "shell/api/api_lynx_window.h"
 
+#include <array>
 #include <cmath>
 #include <initializer_list>
+#include <limits>
 #include <memory>
 #include <string_view>
 #include <utility>
@@ -1186,6 +1188,51 @@ bool LynxWindow::SendGlobalEvent(const std::string& name,
   return true;
 }
 
+bool LynxWindow::SendTouchEvent(const std::string& name,
+                                int32_t tag,
+                                gin::Arguments* args) {
+  constexpr std::array kCoordinateKeys = {"x",       "y",     "clientX",
+                                          "clientY", "pageX", "pageY"};
+  float coordinates[kCoordinateKeys.size()] = {};
+  v8::Local<v8::Value> options_value;
+  if (args->GetNext(&options_value) && !options_value->IsUndefined()) {
+    if (!options_value->IsObject() || options_value->IsArray()) {
+      args->ThrowTypeError("coordinates must be an object");
+      return false;
+    }
+    gin::Dictionary options(args->isolate(), options_value.As<v8::Object>());
+    for (size_t i = 0; i < kCoordinateKeys.size(); ++i) {
+      v8::Local<v8::Value> value;
+      if (!options.Get(kCoordinateKeys[i], &value)) {
+        return false;
+      }
+      if (value->IsUndefined()) {
+        continue;
+      }
+      if (!value->IsNumber()) {
+        args->ThrowTypeError("touch coordinates must be finite numbers");
+        return false;
+      }
+      const double coordinate = value.As<v8::Number>()->Value();
+      if (!std::isfinite(coordinate) ||
+          std::abs(coordinate) > (std::numeric_limits<float>::max)()) {
+        args->ThrowTypeError("touch coordinates must be finite float values");
+        return false;
+      }
+      coordinates[i] = static_cast<float>(coordinate);
+    }
+  }
+
+  if (!lynx_view_) {
+    return false;
+  }
+
+  const auto& [x, y, client_x, client_y, page_x, page_y] = coordinates;
+  lynx_view_->SendTouchEvent(name, tag, x, y, client_x, client_y, page_x,
+                             page_y);
+  return true;
+}
+
 // static
 gin_helper::WrappableBase* LynxWindow::New(gin_helper::ErrorThrower thrower,
                                            gin::Arguments* args) {
@@ -1229,7 +1276,8 @@ void LynxWindow::BuildPrototype(v8::Isolate* isolate,
       .SetMethod("loadBundle", &LynxWindow::LoadBundle)
       .SetMethod("updateMetaData", &LynxWindow::UpdateMetaData)
       .SetMethod("setGlobalProps", &LynxWindow::SetGlobalProps)
-      .SetMethod("sendGlobalEvent", &LynxWindow::SendGlobalEvent);
+      .SetMethod("sendGlobalEvent", &LynxWindow::SendGlobalEvent)
+      .SetMethod("sendTouchEvent", &LynxWindow::SendTouchEvent);
 }
 
 // static

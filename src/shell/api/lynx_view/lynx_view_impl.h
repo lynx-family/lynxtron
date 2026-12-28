@@ -5,6 +5,7 @@
 #ifndef LYNXTRON_SHELL_API_LYNX_VIEW_LYNX_VIEW_IMPL_H_
 #define LYNXTRON_SHELL_API_LYNX_VIEW_LYNX_VIEW_IMPL_H_
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -51,6 +52,14 @@ class LynxViewImpl : public lynx::pub::LynxViewClient {
   void SetClient(base::WeakPtr<lynxtron::LynxViewClient> client);
   void SetBounds(const gfx::Rect& bounds);
   void SendGlobalEvent(const std::string& event, const std::string& json);
+  void SendTouchEvent(const std::string& name,
+                      int32_t tag,
+                      float x,
+                      float y,
+                      float client_x,
+                      float client_y,
+                      float page_x,
+                      float page_y);
   void ReloadTemplate(const std::string& data, const std::string& global_props);
   void UpdateData(std::shared_ptr<LynxUpdateMeta> meta);
   void UpdateData(const std::string& data, const std::string& global_props);

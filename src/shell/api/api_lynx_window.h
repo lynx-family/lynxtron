@@ -101,6 +101,9 @@ class LynxWindow : public BaseWindow, public lynxtron::LynxViewClient {
   bool SetGlobalProps(const gin_helper::Dictionary& global_props);
   bool SendGlobalEvent(const std::string& name,
                        const gin_helper::Dictionary& json);
+  bool SendTouchEvent(const std::string& name,
+                      int32_t tag,
+                      gin::Arguments* args);
   bool ReloadTemplate(const gin_helper::Dictionary& data,
                       const gin_helper::Dictionary& global_props);
 
