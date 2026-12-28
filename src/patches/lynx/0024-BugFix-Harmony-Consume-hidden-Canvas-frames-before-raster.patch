@@ -1,0 +1,162 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynxtron Authors <scripts@lynxtron>
+Date: Mon, 28 Dec 2026 11:25:11 +0800
+Subject: [PATCH] [BugFix][Canvas][Harmony] Consume hidden frames before raster
+ culling
+
+Keep this Harmony adaptation in the downstream Lynxtron patch stack.
+Preserve existing non-Harmony behavior.
+---
+ clay/common/graphics/drawable_image.cc   |  6 ++++
+ clay/common/graphics/drawable_image.h    |  7 +++++
+ .../common/graphics/shared_drawable_image.h   |  4 +++
+ .../graphics/shared_image_external_texture.cc | 30 +++++++++++++++++--
+ .../graphics/shared_image_external_texture.h  |  6 +++-
+ clay/flow/compositor_context.cc          |  4 +++
+ 6 files changed, 54 insertions(+), 3 deletions(-)
+
+diff --git a/clay/common/graphics/drawable_image.cc b/clay/common/graphics/drawable_image.cc
+index bafaa58928122422e4067ed7523cd3fd000211c3..dfe8be90fb05803559484613f77923aee4188756 100644
+--- a/clay/common/graphics/drawable_image.cc
++++ b/clay/common/graphics/drawable_image.cc
+@@ -98,3 +98,9 @@ std::shared_ptr<DrawableImage> DrawableImageRegistry::GetDrawableImage(
+ }
+
++void DrawableImageRegistry::PrepareForRaster(clay::GrContext* gr_context) {
++  for (const auto& [id, image] : mapping_) {
++    image->PrepareForRaster(gr_context);
++  }
++}
++
+ }  // namespace clay
+diff --git a/clay/common/graphics/drawable_image.h b/clay/common/graphics/drawable_image.h
+index 0c995cb54d00bb586674158c02d066491d099ed7..cf584f976c1e5350ba1f18ca5dd62265f22c38e5 100644
+--- a/clay/common/graphics/drawable_image.h
++++ b/clay/common/graphics/drawable_image.h
+@@ -71,4 +71,9 @@ class DrawableImage : public ContextListener {
+   virtual void MarkNewFrameAvailable() = 0;
+
++  // Called on the raster thread with the render context current, before
++  // visibility and damage culling. Queue-backed images may consume frames
++  // here even when their layer will not be painted.
++  virtual void PrepareForRaster(clay::GrContext* gr_context) {}
++
+   // Called on raster thread.
+   virtual void OnDrawableImageUnregistered() = 0;
+@@ -101,4 +106,6 @@ class DrawableImageRegistry {
+   std::shared_ptr<DrawableImage> GetDrawableImage(int64_t id);
+
++  void PrepareForRaster(clay::GrContext* gr_context);
++
+   // Called from raster thread.
+   void OnGrContextCreated();
+diff --git a/clay/common/graphics/shared_drawable_image.h b/clay/common/graphics/shared_drawable_image.h
+index 124a086af2afb0102eac4345e32220c64f54dc16..8d448538cb29025bd24c2157802296c6ff0e717b 100644
+--- a/clay/common/graphics/shared_drawable_image.h
++++ b/clay/common/graphics/shared_drawable_image.h
+@@ -58,4 +58,8 @@ class SharedDrawableImage : public clay::DrawableImage {
+   void AdvanceFrameConsumption(bool freeze);
+
++  bool HasPendingFrames() const {
++    return frame_consume_cnt_ < frame_produce_cnt_;
++  }
++
+ #ifndef ENABLE_SKITY
+   // Called from raster thread.
+diff --git a/clay/common/graphics/shared_image_external_texture.cc b/clay/common/graphics/shared_image_external_texture.cc
+index ff003f3ef5dae477f0e0934deca8f63bdd747cfe..08bd219ea86f5758592fb63767c2f947d813798a 100644
+--- a/clay/common/graphics/shared_image_external_texture.cc
++++ b/clay/common/graphics/shared_image_external_texture.cc
+@@ -13,4 +13,6 @@
+ #if defined(ENABLE_SKITY)
+ #include "clay/gfx/skity/skity_image.h"
++#else
++#include "third_party/skia/include/gpu/GrDirectContext.h"
+ #endif
+
+@@ -18,6 +20,7 @@ namespace clay {
+
+ SharedImageExternalTexture::SharedImageExternalTexture(
+-    fml::RefPtr<SharedImageSink> image_sink)
+-    : clay::SharedDrawableImage(image_sink) {}
++    fml::RefPtr<SharedImageSink> image_sink, bool eager_frame_consumption)
++    : clay::SharedDrawableImage(image_sink),
++      eager_frame_consumption_(eager_frame_consumption) {}
+
+ SharedImageExternalTexture::~SharedImageExternalTexture() = default;
+@@ -28,4 +31,21 @@ DrawableImage::ImageType SharedImageExternalTexture::GetType() const {
+ }
+
++void SharedImageExternalTexture::PrepareForRaster(clay::GrContext* gr_context) {
++  if (!eager_frame_consumption_ || !gr_context || !HasPendingFrames()) {
++    return;
++  }
++  gr_context_ = gr_context;
++  if (EnsureAttached()) {
++    // NativeImage's producer can block in eglSwapBuffers when the consumer
++    // queue is full. Consume notifications even for hidden/culled canvases,
++    // retaining the latest image for their next visible paint.
++    AdvanceFrameConsumption(false);
++#ifndef ENABLE_SKITY
++    // NativeImage updates GL texture bindings outside Skia's state cache.
++    gr_context_->resetContext(kTextureBinding_GrGLBackendState);
++#endif
++  }
++}
++
+ // |clay::DrawableImage|
+ // Called from raster thread.
+@@ -46,4 +66,10 @@ void SharedImageExternalTexture::Paint(PaintContext& context,
+   AdvanceFrameConsumption(freeze);
+
++#if OS_HARMONY && !defined(ENABLE_SKITY)
++  // NativeImage updates external texture bindings outside Skia's state cache.
++  // Visible native views also consume here, rather than in PrepareForRaster.
++  gr_context_->resetContext(kTextureBinding_GrGLBackendState);
++#endif
++
+ #ifndef ENABLE_SKITY
+   if (!sk_image_) {
+diff --git a/clay/common/graphics/shared_image_external_texture.h b/clay/common/graphics/shared_image_external_texture.h
+index 6895eb77b43ed108fbe05c7a75bac7a3366e4966..b57894fd2e9655369da286d4f2a1f80775cd7e54 100644
+--- a/clay/common/graphics/shared_image_external_texture.h
++++ b/clay/common/graphics/shared_image_external_texture.h
+@@ -26,5 +26,6 @@ class ExternalTexturePainter : public GPURefObject {
+ class SharedImageExternalTexture final : public clay::SharedDrawableImage {
+  public:
+-  explicit SharedImageExternalTexture(fml::RefPtr<SharedImageSink> image_sink);
++  explicit SharedImageExternalTexture(fml::RefPtr<SharedImageSink> image_sink,
++                                      bool eager_frame_consumption = false);
+
+   ~SharedImageExternalTexture() override;  // Called from raster thread.
+@@ -33,4 +34,6 @@ class SharedImageExternalTexture final : public clay::SharedDrawableImage {
+   DrawableImage::ImageType GetType() const override;
+
++  void PrepareForRaster(clay::GrContext* gr_context) override;
++
+   // |clay::DrawableImage|
+   // Called from raster thread.
+@@ -45,4 +48,5 @@ class SharedImageExternalTexture final : public clay::SharedDrawableImage {
+  private:
+   GrContext* gr_context_ = nullptr;
++  const bool eager_frame_consumption_;
+
+   fml::RefPtr<ExternalTexturePainter> custom_painter_;
+diff --git a/clay/flow/compositor_context.cc b/clay/flow/compositor_context.cc
+index 49ef90db055998769163f16b95e050cac68af0e1..c29363694491643518f2b0dd56d9340a50e6fd24 100644
+--- a/clay/flow/compositor_context.cc
++++ b/clay/flow/compositor_context.cc
+@@ -11,4 +11,5 @@
+ #include <utility>
+
++#include "build/build_config.h"
+ #include "clay/flow/compositor/display_scene.h"
+ #include "clay/flow/layers/layer_tree.h"
+@@ -91,4 +92,7 @@ std::unique_ptr<CompositorContext::ScopedFrame> CompositorContext::AcquireFrame(
+     bool instrumentation_enabled, bool surface_supports_readback,
+     uint32_t sample_count) {
++#if OS_HARMONY
++  drawable_image_registry_->PrepareForRaster(gr_context);
++#endif
+   return std::make_unique<ScopedFrame>(
+       *this, gr_context, canvas, compositor_state, root_surface_transformation,
