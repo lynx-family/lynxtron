@@ -5,6 +5,9 @@ v8_promise_internal_field_count = 1
 v8_embedder_string = "-lynxtron.0"
 cc_wrapper = "sccache"
 
+# Re-enable Temporal when needed.
+v8_enable_temporal_support = false
+
 # TODO: this breaks mksnapshot
 v8_enable_snapshot_native_code_counters = false
 
