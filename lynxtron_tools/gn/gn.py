@@ -9,6 +9,10 @@ import sys
 import os
 import json
 import platform
+import re
+
+LYNXTRON_VERSION_RE = re.compile(r'^[0-9A-Za-z._+-]+$')
+LYNXTRON_VERSION_ARG_RE = re.compile(r'(?:^|\s)lynxtron_version\s*=')
 
 CURRENT_PATH = os.path.dirname(__file__)
 ROOT_PATH = os.path.dirname(os.path.dirname(CURRENT_PATH))
@@ -109,6 +113,7 @@ def parse_args(args):
   parser.add_argument('--windows-cpu', type=str, choices=['x64', 'arm64', 'x86'], default = 'x86')
   parser.add_argument('--enable-enlarge-stack', dest='enable_enlarge_stack', action='store_true', default=False)
   parser.add_argument('--enable-inspector', dest='enable_inspector', action='store_true', default=False)
+  parser.add_argument('--lynxtron-version', type=str, dest='lynxtron_version')
 
   return parser.parse_args(args)
 
@@ -116,6 +121,14 @@ def main(argv):
   args = parse_args(argv)
   gn_args = ''
   gn_args += get_default_gn_args(args.is_debug, args.enable_enlarge_stack, args.enable_inspector)
+  if args.lynxtron_version:
+    if not LYNXTRON_VERSION_RE.match(args.lynxtron_version):
+      raise ValueError(
+          f'Invalid --lynxtron-version value: {args.lynxtron_version!r}')
+    if not LYNXTRON_VERSION_ARG_RE.search(args.gn_args or ''):
+      if not gn_args.endswith(' '):
+        gn_args += ' '
+      gn_args += f'lynxtron_version="{args.lynxtron_version}"'
   if args.gn_args:
     if not gn_args.endswith(' '):
       gn_args += ' '

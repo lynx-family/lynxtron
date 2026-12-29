@@ -219,6 +219,7 @@ jobs:
           build-arch: ${{ matrix.arch }}
           enable-inspector: 'false'
           gn-args: symbol_level=1
+          lynxtron-version: ${{ needs.get-version.outputs.version }}
       - name: Package Linux binary
         shell: bash
         run: |
@@ -307,6 +308,7 @@ jobs:
           build-arch: ${{ matrix.arch }}
           enable-inspector: 'false'
           build-target: lynxtron_dist_zip
+          lynxtron-version: ${{ needs.get-version.outputs.version }}
       - name: Build Windows CEF webview
         env:
           LYNXTRON_PREFER_DISCRETE_GPU: ${{ inputs.prefer_discrete_gpu && 'true' || 'false' }}
@@ -446,6 +448,7 @@ jobs:
           build-arch: ${{ matrix.arch }}
           enable-inspector: 'true'
           gn-args: symbol_level=1
+          lynxtron-version: ${{ needs.get-version.outputs.version }}
       - name: Package Linux binary (DevTool)
         shell: bash
         run: |
@@ -535,6 +538,7 @@ jobs:
           build-arch: ${{ matrix.arch }}
           enable-inspector: 'true'
           build-target: lynxtron_dist_zip
+          lynxtron-version: ${{ needs.get-version.outputs.version }}
       - name: Package Windows binary (DevTool)
         shell: PowerShell
         run: |

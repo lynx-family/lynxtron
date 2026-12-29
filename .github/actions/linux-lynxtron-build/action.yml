@@ -14,6 +14,10 @@ inputs:
     description: Extra GN args passed to lynxtron_tools/gn/gn.py.
     required: false
     default: ''
+  lynxtron-version:
+    description: Lynxtron version embedded in build outputs and the packaged version file.
+    required: false
+    default: ''
 
 runs:
   using: composite
@@ -59,6 +63,8 @@ runs:
         esac
         python3 build/linux/sysroot_scripts/install-sysroot.py --arch="$SYSROOT_ARCH"
     - name: Build Linux Lynxtron
+      env:
+        LYNXTRON_VERSION: ${{ inputs.lynxtron-version }}
       shell: bash
       run: |
         set -euxo pipefail
@@ -70,6 +76,9 @@ runs:
         fi
         if [ -n "${{ inputs.gn-args }}" ]; then
           GN_EXTRA_ARGS+=(--gn-args="${{ inputs.gn-args }}")
+        fi
+        if [ -n "$LYNXTRON_VERSION" ]; then
+          GN_EXTRA_ARGS+=(--lynxtron-version "$LYNXTRON_VERSION")
         fi
         python3 lynxtron_tools/gn/gn.py --linux-cpu ${{ inputs.build-arch }} "${GN_EXTRA_ARGS[@]}"
         ninja -C out/Release lynxtron_app
