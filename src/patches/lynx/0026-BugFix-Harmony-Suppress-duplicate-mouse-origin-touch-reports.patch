@@ -1,0 +1,317 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynxtron Authors <scripts@lynxtron>
+Date: Tue, 29 Dec 2026 14:11:54 +0800
+Subject: [PATCH] [BugFix][Harmony] Suppress duplicate mouse-origin touch
+ reports
+
+Filter only the business reporting and isolated recognition stream after
+internal gesture handling. Keep original events for lifecycle cleanup,
+mouse tracking, tap-return generation checks and fling suppression.
+Do not activate touch pseudo-state for Harmony mouse-origin touch input;
+preserve hover-only controls until mouseclick and its compatibility tap.
+Keep real touch, pen, touchpad, unknown-source and other platforms unchanged.
+
+Adapt source patch0028, commits c3840b7795ce6a6854f07450279ff55ac1c88ee8
+and 1c5c5b81709892edf57a6046a370765f6690deb2, to the pinned Lynx baseline.
+Add policy coverage and retain three updated Harmony UI regression tests.
+---
+ clay/ui/component/page_view.cc           |  21 +-
+ clay/ui/component/page_view_unittests.cc | 194 ++++++++++++++++++
+ .../pointer_event_reporting_policy.h          |  28 +++
+ 3 files changed, 241 insertions(+), 2 deletions(-)
+ create mode 100644 clay/ui/component/pointer_event_reporting_policy.h
+
+diff --git a/clay/ui/component/page_view.cc b/clay/ui/component/page_view.cc
+index e94747ec0bbe55c9de4b8d5949efde5496cee869..cb3481c47f3e98f03bfee51bd4819a5a04cb6bf5 100644
+--- a/clay/ui/component/page_view.cc
++++ b/clay/ui/component/page_view.cc
+@@ -65,6 +65,7 @@
+ #include "clay/ui/component/nested_scroll/nested_scroll_manager.h"
+ #include "clay/ui/component/nested_scroll/nested_scrollable.h"
+ #include "clay/ui/component/overlay_view.h"
++#include "clay/ui/component/pointer_event_reporting_policy.h"
+ #include "clay/ui/component/selection_handle_view.h"
+ #include "clay/ui/component/selection_popup_view.h"
+ #include "clay/ui/component/text/text_view.h"
+@@ -488,6 +489,11 @@ void PageView::InitManagers() {
+         BeginTapReturn(event, result);
+ #if defined(OS_WIN) || defined(OS_MAC) || defined(OS_LINUX)
+         if (IsTouchLikePointerDevice(event.device)) {
++#elif OS_HARMONY
++        // A duplicate mouse-origin touch must not reset hover styling before
++        // the mouseclick and its compatibility tap reach a hover-only control.
++        if (event.device == PointerEvent::DeviceType::kTouch &&
++            IsPointerAllowedForEventReporting(event)) {
+ #else
+         if (event.device == PointerEvent::DeviceType::kTouch) {
+ #endif
+@@ -1218,12 +1224,23 @@ bool PageView::DispatchPointerEvent(std::vector<PointerEvent> events) {
+   if (consumed) {
+     // if not consumed by clay elements, it should not be consumed by lynx as
+     // well.
+-    ReportTopViewRawEvents(legacy_events);
++#if OS_HARMONY
++    std::vector<PointerEvent> reporting_events;
++    reporting_events.reserve(legacy_events.size());
++    for (const auto& event : legacy_events) {
++      if (IsPointerAllowedForEventReporting(event)) {
++        reporting_events.push_back(event);
++      }
++    }
++#else
++    const auto& reporting_events = legacy_events;
++#endif
++    ReportTopViewRawEvents(reporting_events);
+     if (reset_generation != tap_return_reset_generation_) {
+       FinishTapReturn(legacy_events, reset_generation);
+       return consumed;
+     }
+-    auto isolated_events = FilterTapSuppressedPointerEvents(legacy_events);
++    auto isolated_events = FilterTapSuppressedPointerEvents(reporting_events);
+     if (!isolated_events.empty()) {
+       lynx::base::AutoReset<bool> dispatching(
+           &dispatching_isolated_pointer_events_, true);
+diff --git a/clay/ui/component/page_view_unittests.cc b/clay/ui/component/page_view_unittests.cc
+index ec52181ebda47d144fd3a77c0932a29e6e4437e2..17eeb339ba19436fca388fd8a9137ee855e04cd5 100644
+--- a/clay/ui/component/page_view_unittests.cc
++++ b/clay/ui/component/page_view_unittests.cc
+@@ -14,6 +14,7 @@
+ #include "clay/ui/component/image_view.h"
+ #include "clay/ui/component/overlay_view.h"
+ #include "clay/ui/component/page_view.h"
++#include "clay/ui/component/pointer_event_reporting_policy.h"
+ #include "clay/ui/component/scroll_view.h"
+ #include "clay/ui/component/text/inline_text_view.h"
+ #include "clay/ui/component/text/text_view.h"
+@@ -1703,4 +1704,197 @@ TEST_F_UI(MultiTouchEventTest, SingleTouchRemovedTargetEndsAfterLastContact) {
+   page_->DispatchPointerEvent({next});
+ }
+
++TEST(PointerEventReportingPolicyTest, OnlyHarmonyMouseOriginTouchIsFiltered) {
++  for (auto device :
++       {PointerEvent::kTouch, PointerEvent::kMouse, PointerEvent::kStylus,
++        PointerEvent::kInvertedStylus, PointerEvent::kTrackpad}) {
++    // Android SOURCE_TOUCHPAD and an unrecognized source remain reportable.
++    for (int source : {kInputDeviceSourceUnknown, kInputDeviceSourceTouchScreen,
++                       kInputDeviceSourceMouse, 1048584, -1}) {
++      for (auto type :
++           {PointerEvent::EventType::kDownEvent,
++            PointerEvent::EventType::kMoveEvent,
++            PointerEvent::EventType::kUpEvent, PointerEvent::EventType::kCancel,
++            PointerEvent::EventType::kHoverEvent,
++            PointerEvent::EventType::kSignalEvent,
++            PointerEvent::EventType::kPanZoomStartEvent,
++            PointerEvent::EventType::kPanZoomUpdateEvent,
++            PointerEvent::EventType::kPanZoomEndEvent}) {
++        SCOPED_TRACE(device);
++        SCOPED_TRACE(source);
++        SCOPED_TRACE(static_cast<int>(type));
++        PointerEvent event(type);
++        event.device = device;
++        event.source = source;
++#if OS_HARMONY
++        const bool expected =
++            device != PointerEvent::kTouch || source != kInputDeviceSourceMouse;
++#else
++        const bool expected = true;
++#endif
++        EXPECT_EQ(IsPointerAllowedForEventReporting(event), expected);
++      }
++    }
++  }
++}
++
++#if OS_HARMONY
++#ifndef GTEST_ATTRIBUTE_UNUSED_
++// UITest's wrapper uses the attribute removed from newer GoogleTest releases.
++#define GTEST_ATTRIBUTE_UNUSED_ __attribute__((unused))
++#endif
++namespace {
++
++class HarmonyEventDelegate : public testing::MockEventDelegate {
++ public:
++  MOCK_METHOD(void, OnActiveChanged, (int, bool), (override));
++  MOCK_METHOD(void, OnMouseEvent,
++              (const std::string&, int, int, int, float, float, float, float,
++               float),
++              (override));
++  MOCK_METHOD(void, OnTouchEvent,
++              (const std::string&, int, float, float, float, float, int),
++              (override));
++};
++
++class HarmonyEventTest : public UITest {
++ protected:
++  void UISetUp() override {
++    page_->SetEventDelegate(&events_);
++    page_->SetBound(0, 0, 400, 200);
++    view_ = new View(1, page_.get());
++    page_->AddChild(view_);
++    view_->SetBound(0, 0, 400, 200);
++  }
++
++  void UITearDown() override { page_->SetEventDelegate(nullptr); }
++
++  PointerEvent MouseTouch(PointerEvent::EventType type) {
++    auto event = CreatePointer(1000, type, {50, 50});
++    event.source = kInputDeviceSourceMouse;
++    return event;
++  }
++
++  View* view_ = nullptr;
++  ::testing::NiceMock<HarmonyEventDelegate> events_;
++};
++
++TEST_F_UI(HarmonyEventTest, DuplicateTouchDoesNotPreemptMouseUp) {
++  using ::testing::_;
++  for (bool batched : {false, true}) {
++    SCOPED_TRACE(batched);
++    EXPECT_CALL(events_, OnTouchEvent("touchstart", _, _, _, _, _, _)).Times(0);
++    EXPECT_CALL(events_, OnTouchEvent("touchend", _, _, _, _, _, _)).Times(0);
++    EXPECT_CALL(events_, OnActiveChanged(_, _)).Times(0);
++    {
++      ::testing::InSequence sequence;
++      EXPECT_CALL(events_, OnMouseEvent("mousedown", 1, _, _, _, _, _, _, _));
++      EXPECT_CALL(events_, OnMouseEvent("mouseup", 1, _, _, _, _, _, _, _));
++      EXPECT_CALL(events_, OnMouseEvent("mouseclick", 1, _, _, _, _, _, _, _));
++      EXPECT_CALL(events_, OnTouchEvent("tap", 1, _, _, _, _, _)).Times(1);
++    }
++    auto touch = MouseTouch(PointerEvent::EventType::kDownEvent);
++    auto mouse =
++        CreatePointer(1, PointerEvent::EventType::kDownEvent, {50, 50});
++    mouse.device = PointerEvent::kMouse;
++    mouse.source = kInputDeviceSourceMouse;
++    mouse.timestamp = batched ? 1000000 : 100000;
++    if (batched) {
++      page_->DispatchPointerEvent({touch, mouse});
++    } else {
++      page_->DispatchPointerEvent({touch});
++      page_->DispatchPointerEvent({mouse});
++    }
++    touch.type = mouse.type = PointerEvent::EventType::kUpEvent;
++    touch.buttons = mouse.buttons = 0;
++    if (batched) {
++      page_->DispatchPointerEvent({touch, mouse});
++    } else {
++      page_->DispatchPointerEvent({touch});
++      page_->DispatchPointerEvent({mouse});
++    }
++    ::testing::Mock::VerifyAndClearExpectations(&events_);
++  }
++}
++
++TEST_F_UI(HarmonyEventTest, DuplicateTouchRetainsInternalDragAndCancellation) {
++  using ::testing::_;
++  EXPECT_CALL(events_, OnTouchEvent(_, _, _, _, _, _, _)).Times(0);
++  EXPECT_CALL(events_, OnActiveChanged(_, _)).Times(0);
++  int down_count = 0;
++  int update_count = 0;
++  int end_count = 0;
++  auto drag = std::make_unique<HorizontalDragGestureRecognizer>(
++      page_->gesture_manager());
++  drag->SetDragDownCallback([&](const PointerEvent&) { down_count++; });
++  drag->SetDragUpdateCallback(
++      [&](const FloatPoint&, const FloatSize&) { update_count++; });
++  drag->SetDragEndCallback([&](const Velocity&) { end_count++; });
++  view_->AddGestureRecognizer(std::move(drag));
++
++  auto touch = MouseTouch(PointerEvent::EventType::kDownEvent);
++  page_->DispatchPointerEvent({touch});
++  touch.type = PointerEvent::EventType::kMoveEvent;
++  touch.position = {150, 50};
++  touch.delta = {100, 0};
++  page_->DispatchPointerEvent({touch});
++  touch.type = PointerEvent::EventType::kUpEvent;
++  touch.buttons = 0;
++  page_->DispatchPointerEvent({touch});
++  EXPECT_EQ(down_count, 1);
++  EXPECT_GT(update_count, 0);
++  EXPECT_EQ(end_count, 1);
++
++  touch = MouseTouch(PointerEvent::EventType::kDownEvent);
++  page_->DispatchPointerEvent({touch});
++  touch.type = PointerEvent::EventType::kCancel;
++  touch.buttons = 0;
++  page_->DispatchPointerEvent({touch});
++  ::testing::Mock::VerifyAndClearExpectations(&events_);
++
++  // A cancelled synthetic stream must not retain an isolated tap recognizer.
++  EXPECT_CALL(events_, OnTouchEvent("tap", 1, _, _, _, _, _)).Times(1);
++  auto real_touch =
++      CreatePointer(1001, PointerEvent::EventType::kDownEvent, {50, 50});
++  real_touch.source = kInputDeviceSourceTouchScreen;
++  page_->DispatchPointerEvent({real_touch});
++  real_touch.type = PointerEvent::EventType::kUpEvent;
++  real_touch.buttons = 0;
++  page_->DispatchPointerEvent({real_touch});
++}
++
++TEST_F_UI(HarmonyEventTest, RealTouchPenAndUnknownSourceKeepEvents) {
++  using ::testing::_;
++  for (auto device : {PointerEvent::kTouch, PointerEvent::kStylus,
++                      PointerEvent::kInvertedStylus}) {
++    for (int source :
++         {kInputDeviceSourceTouchScreen, kInputDeviceSourceUnknown}) {
++      SCOPED_TRACE(device);
++      SCOPED_TRACE(source);
++      ::testing::InSequence sequence;
++      if (device == PointerEvent::kTouch) {
++        EXPECT_CALL(events_, OnActiveChanged(1, true));
++      }
++      EXPECT_CALL(events_, OnTouchEvent("touchstart", 1, _, _, _, _, _));
++      EXPECT_CALL(events_, OnTouchEvent("touchend", 1, _, _, _, _, _));
++      EXPECT_CALL(events_, OnTouchEvent("tap", 1, _, _, _, _, _)).Times(1);
++      if (device == PointerEvent::kTouch) {
++        EXPECT_CALL(events_, OnActiveChanged(1, false));
++      }
++      auto event =
++          CreatePointer(1001, PointerEvent::EventType::kDownEvent, {50, 50});
++      event.device = device;
++      event.source = source;
++      page_->DispatchPointerEvent({event});
++      event.type = PointerEvent::EventType::kUpEvent;
++      event.buttons = 0;
++      page_->DispatchPointerEvent({event});
++      ::testing::Mock::VerifyAndClearExpectations(&events_);
++    }
++  }
++}
++
++}  // namespace
++#endif
++
+ }  // namespace clay
+diff --git a/clay/ui/component/pointer_event_reporting_policy.h b/clay/ui/component/pointer_event_reporting_policy.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..271deadf3faccc7becb14241f3692821f85819d2
+--- /dev/null
++++ b/clay/ui/component/pointer_event_reporting_policy.h
+@@ -0,0 +1,28 @@
++// Copyright 2026 The Lynx Authors. All rights reserved.
++// Licensed under the Apache License Version 2.0 that can be found in the
++// LICENSE file in the root directory of this source tree.
++
++#ifndef CLAY_UI_COMPONENT_POINTER_EVENT_REPORTING_POLICY_H_
++#define CLAY_UI_COMPONENT_POINTER_EVENT_REPORTING_POLICY_H_
++
++#include "build/build_config.h"
++#include "clay/ui/event/gesture_event.h"
++
++namespace clay {
++
++inline bool IsPointerAllowedForEventReporting(const PointerEvent& event) {
++#if OS_HARMONY
++  // XComponent delivers mouse input through both touch and mouse callbacks.
++  // Internal controls still need the touch family, but only the mouse family
++  // should reach raw event reporting and isolated tap/longpress recognition.
++  // The mouse recognizers already provide the legacy touch compatibility.
++  return event.device != PointerEvent::kTouch ||
++         event.source != kInputDeviceSourceMouse;
++#else
++  return true;
++#endif
++}
++
++}  // namespace clay
++
++#endif  // CLAY_UI_COMPONENT_POINTER_EVENT_REPORTING_POLICY_H_
