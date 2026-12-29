@@ -1,0 +1,273 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynxtron Authors <scripts@lynxtron>
+Date: Tue, 29 Dec 2026 11:17:37 +0800
+Subject: [PATCH] [BugFix][Harmony] Preserve physical input source for drag
+ scroll
+
+Append an optional physical input source to pointer events and map it
+explicitly into PointerData without changing the dispatch device kind.
+Keep the suffix outside legacy 32-bit tail padding in both C APIs.
+Apply the mouse drag-scroll setting to Harmony mouse-origin touch events.
+Keep unknown and omitted sources compatible with older callers.
+Assert pointer-event layout and source-enum agreement in the bridge.
+---
+ clay/public/clay.h                       | 17 +++++++
+ .../platform/embedder/embedder_engine.cc      |  2 +
+ clay/ui/component/drag_scroll_policy.h   | 31 ++++++++++++
+ clay/ui/component/page_view.h            |  7 ++-
+ clay/ui/event/gesture_event.h            |  3 ++
+ clay/ui/window/pointer_data_helper.cc    | 16 +++++++
+ clay/ui/window/pointer_data_helper.h     |  1 +
+ .../embedder/public/capi/lynx_types.h         | 17 +++++++
+ .../windowless/lynx_ui_renderer_windowless.cc | 48 +++++++++++++++++++
+ 9 files changed, 138 insertions(+), 4 deletions(-)
+ create mode 100644 clay/ui/component/drag_scroll_policy.h
+
+diff --git a/clay/public/clay.h b/clay/public/clay.h
+index e823fabd41a11d955cab1805ea9286402a052453..cb3aa996649f6aa420e99fb1c65b2f29e534de8d 100644
+--- a/clay/public/clay.h
++++ b/clay/public/clay.h
+@@ -224,4 +224,13 @@ typedef enum {
+ } ClayPointerDeviceKind;
+
++/// Physical input source, independent of the event family in device_kind.
++/// Unknown (including an omitted field) preserves legacy input behavior.
++typedef enum {
++  kClayPointerInputSourceUnknown = 0,
++  kClayPointerInputSourceMouse = 1,
++  kClayPointerInputSourceTouchScreen = 2,
++  kClayPointerInputSourceTouchpad = 3,
++} ClayPointerInputSource;
++
+ /// Flags for the `buttons` field of `ClayPointerEvent` when `device_kind`
+ /// is `kClayPointerDeviceKindMouse`.
+@@ -568,4 +577,12 @@ typedef struct ClayPointerEvent {
+   /// Whether the event is triggered by the touchpad
+   size_t is_precise_scroll;
++  /// Optional physical source. Append-only; older callers omit this field.
++  /// Keep it stable from Down through Up/Cancel. It does not change
++  /// device_kind.
++#if UINTPTR_MAX == UINT32_MAX
++  /// Keep the optional source outside the tail padding of 32-bit callers.
++  uint32_t input_source_padding;
++#endif
++  ClayPointerInputSource input_source;
+ } ClayPointerEvent;
+
+diff --git a/clay/shell/platform/embedder/embedder_engine.cc b/clay/shell/platform/embedder/embedder_engine.cc
+index 39e799abab5e6692f0229ffcbcffc4c79952d6f3..d6f27c1af78107b13d325f9c3d0d6f849f30bc37 100644
+--- a/clay/shell/platform/embedder/embedder_engine.cc
++++ b/clay/shell/platform/embedder/embedder_engine.cc
+@@ -356,4 +356,6 @@ bool EmbedderEngine::SendPointerEvent(const ClayPointerEvent* pointers,
+     pointer_data.is_precise_scroll =
+         SAFE_ACCESS(current, is_precise_scroll, true);
++    pointer_data.source = PointerDataHelper::ToPointerDataSource(
++        SAFE_ACCESS(current, input_source, kClayPointerInputSourceUnknown));
+     packet->SetPointerData(i, pointer_data);
+     current = reinterpret_cast<const ClayPointerEvent*>(
+diff --git a/clay/ui/component/drag_scroll_policy.h b/clay/ui/component/drag_scroll_policy.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..bb08f6d19bf4f52e303fe4f257081bc24744c70e
+--- /dev/null
++++ b/clay/ui/component/drag_scroll_policy.h
+@@ -0,0 +1,31 @@
++// Copyright 2026 The Lynx Authors. All rights reserved.
++// Licensed under the Apache License Version 2.0 that can be found in the
++// LICENSE file in the root directory of this source tree.
++
++#ifndef CLAY_UI_COMPONENT_DRAG_SCROLL_POLICY_H_
++#define CLAY_UI_COMPONENT_DRAG_SCROLL_POLICY_H_
++
++#include "build/build_config.h"
++#include "clay/ui/event/gesture_event.h"
++
++namespace clay {
++
++inline bool IsPointerAllowedForDragScroll(const PointerEvent& event,
++                                          bool enable_mouse_drag_scroll) {
++#if OS_HARMONY
++  // XComponent also delivers mouse input through the touch callback. Keep
++  // that touch family for controls, but apply the page's mouse scroll policy.
++  if (event.device == PointerEvent::DeviceType::kTouch &&
++      event.source == kInputDeviceSourceMouse && !enable_mouse_drag_scroll) {
++    return false;
++  }
++#endif
++  return IsTouchLikePointerDevice(event.device) ||
++         event.device == PointerEvent::DeviceType::kTrackpad ||
++         (event.device == PointerEvent::DeviceType::kMouse &&
++          enable_mouse_drag_scroll);
++}
++
++}  // namespace clay
++
++#endif  // CLAY_UI_COMPONENT_DRAG_SCROLL_POLICY_H_
+diff --git a/clay/ui/component/page_view.h b/clay/ui/component/page_view.h
+index c11d257ec6e4380f20ac1d4579ccefe4588cb55b..e282a1db6b4a9614a3bd4739733df3b4819f1a74 100644
+--- a/clay/ui/component/page_view.h
++++ b/clay/ui/component/page_view.h
+@@ -39,4 +39,5 @@
+ #include "clay/ui/common/value_utils.h"
+ #include "clay/ui/component/base_view.h"
++#include "clay/ui/component/drag_scroll_policy.h"
+ #include "clay/ui/component/editable/ime_listener.h"
+ #include "clay/ui/component/intersection_observer_manager.h"
+@@ -519,8 +520,6 @@ class PageView : public BaseView,
+   }
+   bool IsPointerAllowedForDragScroll(const PointerEvent& event) const {
+-    return IsTouchLikePointerDevice(event.device) ||
+-           event.device == PointerEvent::DeviceType::kTrackpad ||
+-           (event.device == PointerEvent::DeviceType::kMouse &&
+-            enable_mouse_drag_scroll_);
++    return clay::IsPointerAllowedForDragScroll(event,
++                                               enable_mouse_drag_scroll_);
+   }
+
+diff --git a/clay/ui/event/gesture_event.h b/clay/ui/event/gesture_event.h
+index e0d94b5059e305cb2e9f9fa57a509fae876e2740..32c8f61b45312cce3c1bef343e1a1096465c18fe 100644
+--- a/clay/ui/event/gesture_event.h
++++ b/clay/ui/event/gesture_event.h
+@@ -69,4 +69,7 @@ static const int kInputDeviceSourceTouchScreen = 4098;
+ static const int kInputDeviceSourceMouse = 8194;
+
++/// Android InputDevice.SOURCE_TOUCHPAD.
++static const int kInputDeviceSourceTouchpad = 1048584;
++
+ /**
+  * Base class for touch, stylus, or mouse events.
+diff --git a/clay/ui/window/pointer_data_helper.cc b/clay/ui/window/pointer_data_helper.cc
+index 2072c4ec3a0d66087f68fbe81a63f638008ed2e1..dc04192a6439f621a19c2ecffd376802834a0b3d 100644
+--- a/clay/ui/window/pointer_data_helper.cc
++++ b/clay/ui/window/pointer_data_helper.cc
+@@ -8,4 +8,6 @@
+ #include "clay/ui/window/pointer_data_helper.h"
+
++#include "clay/ui/event/gesture_event.h"
++
+ namespace clay {
+
+@@ -74,4 +76,18 @@ PointerData::SignalKind PointerDataHelper::ToPointerDataSignalKind(
+ }
+
++int64_t PointerDataHelper::ToPointerDataSource(ClayPointerInputSource source) {
++  switch (source) {
++    case kClayPointerInputSourceMouse:
++      return kInputDeviceSourceMouse;
++    case kClayPointerInputSourceTouchScreen:
++      return kInputDeviceSourceTouchScreen;
++    case kClayPointerInputSourceTouchpad:
++      return kInputDeviceSourceTouchpad;
++    case kClayPointerInputSourceUnknown:
++    default:
++      return kInputDeviceSourceUnknown;
++  }
++}
++
+ // Returns the buttons to synthesize for a PointerData from a
+ // ClayPointerEvent with no type or buttons set.
+diff --git a/clay/ui/window/pointer_data_helper.h b/clay/ui/window/pointer_data_helper.h
+index 74182ba5a2da9c522ed09c73d4d8bf40029792b5..2999ba04162c565d787764f15d72e352268ee59b 100644
+--- a/clay/ui/window/pointer_data_helper.h
++++ b/clay/ui/window/pointer_data_helper.h
+@@ -20,4 +20,5 @@ class PointerDataHelper {
+   static PointerData::SignalKind ToPointerDataSignalKind(
+       ClayPointerSignalKind kind);
++  static int64_t ToPointerDataSource(ClayPointerInputSource source);
+   static int64_t PointerDataButtonsForLegacyEvent(PointerData::Change change);
+ };
+diff --git a/platform/embedder/public/capi/lynx_types.h b/platform/embedder/public/capi/lynx_types.h
+index 92090d6648f919a948afd0de810025bdd30d9b74..048bc03f781b8cf18dfc20d44615d3cecb20e250 100644
+--- a/platform/embedder/public/capi/lynx_types.h
++++ b/platform/embedder/public/capi/lynx_types.h
+@@ -583,4 +583,13 @@ typedef enum {
+ } lynx_pointer_device_kind_e;
+
++/// Physical input source, independent of the event family in device_kind.
++/// Unknown (including an omitted field) preserves legacy input behavior.
++typedef enum {
++  kLynxPointerInputSourceUnknown = 0,
++  kLynxPointerInputSourceMouse = 1,
++  kLynxPointerInputSourceTouchScreen = 2,
++  kLynxPointerInputSourceTouchpad = 3,
++} lynx_pointer_input_source_e;
++
+ /// Flags for the `buttons` field of `lynx_pointer_event_t` when `device_kind`
+ /// is `kLynxPointerDeviceKindMouse`.
+@@ -679,4 +688,12 @@ typedef struct lynx_pointer_event_t {
+   /// Whether the event is triggered by the touchpad
+   size_t is_precise_scroll;
++  /// Optional physical source. Append-only; older callers omit this field.
++  /// Keep it stable from Down through Up/Cancel. It does not change
++  /// device_kind.
++#if UINTPTR_MAX == UINT32_MAX
++  /// Keep the optional source outside the tail padding of 32-bit callers.
++  uint32_t input_source_padding;
++#endif
++  lynx_pointer_input_source_e input_source;
+ } lynx_pointer_event_t;
+
+diff --git a/platform/embedder/windowless/lynx_ui_renderer_windowless.cc b/platform/embedder/windowless/lynx_ui_renderer_windowless.cc
+index 0c6f7dda0dc28fc2dc862a6cc5b33c05d418321c..f52287dacb5d8ead4ed4dfb7746975dceb64b05c 100644
+--- a/platform/embedder/windowless/lynx_ui_renderer_windowless.cc
++++ b/platform/embedder/windowless/lynx_ui_renderer_windowless.cc
+@@ -6,7 +6,9 @@
+
+ #include <cassert>
++#include <cstddef>
+ #include <cstdio>
+ #include <memory>
+ #include <string>
++#include <type_traits>
+ #include <utility>
+
+@@ -58,4 +60,50 @@ LynxUIRendererWindowless::LynxUIRendererWindowless(lynx_view_builder_t* builder)
+         static_assert(sizeof(lynx_pointer_event_t) == sizeof(ClayPointerEvent),
+                       "pointer event size not match");
++        static_assert(std::is_standard_layout_v<lynx_pointer_event_t> &&
++                      std::is_standard_layout_v<ClayPointerEvent>);
++        static_assert(alignof(lynx_pointer_event_t) ==
++                      alignof(ClayPointerEvent));
++        static_assert(offsetof(lynx_pointer_event_t, struct_size) ==
++                      offsetof(ClayPointerEvent, struct_size));
++        static_assert(offsetof(lynx_pointer_event_t, phase) ==
++                      offsetof(ClayPointerEvent, phase));
++        static_assert(offsetof(lynx_pointer_event_t, timestamp) ==
++                      offsetof(ClayPointerEvent, timestamp));
++        static_assert(offsetof(lynx_pointer_event_t, x) ==
++                      offsetof(ClayPointerEvent, x));
++        static_assert(offsetof(lynx_pointer_event_t, y) ==
++                      offsetof(ClayPointerEvent, y));
++        static_assert(offsetof(lynx_pointer_event_t, device) ==
++                      offsetof(ClayPointerEvent, device));
++        static_assert(offsetof(lynx_pointer_event_t, signal_kind) ==
++                      offsetof(ClayPointerEvent, signal_kind));
++        static_assert(offsetof(lynx_pointer_event_t, scroll_delta_x) ==
++                      offsetof(ClayPointerEvent, scroll_delta_x));
++        static_assert(offsetof(lynx_pointer_event_t, scroll_delta_y) ==
++                      offsetof(ClayPointerEvent, scroll_delta_y));
++        static_assert(offsetof(lynx_pointer_event_t, device_kind) ==
++                      offsetof(ClayPointerEvent, device_kind));
++        static_assert(offsetof(lynx_pointer_event_t, buttons) ==
++                      offsetof(ClayPointerEvent, buttons));
++        static_assert(offsetof(lynx_pointer_event_t, pan_x) ==
++                      offsetof(ClayPointerEvent, pan_x));
++        static_assert(offsetof(lynx_pointer_event_t, pan_y) ==
++                      offsetof(ClayPointerEvent, pan_y));
++        static_assert(offsetof(lynx_pointer_event_t, scale) ==
++                      offsetof(ClayPointerEvent, scale));
++        static_assert(offsetof(lynx_pointer_event_t, rotation) ==
++                      offsetof(ClayPointerEvent, rotation));
++        static_assert(offsetof(lynx_pointer_event_t, is_precise_scroll) ==
++                      offsetof(ClayPointerEvent, is_precise_scroll));
++        static_assert(offsetof(lynx_pointer_event_t, input_source) ==
++                      offsetof(ClayPointerEvent, input_source));
++        static_assert(static_cast<int>(kLynxPointerInputSourceUnknown) ==
++                      static_cast<int>(kClayPointerInputSourceUnknown));
++        static_assert(static_cast<int>(kLynxPointerInputSourceMouse) ==
++                      static_cast<int>(kClayPointerInputSourceMouse));
++        static_assert(static_cast<int>(kLynxPointerInputSourceTouchScreen) ==
++                      static_cast<int>(kClayPointerInputSourceTouchScreen));
++        static_assert(static_cast<int>(kLynxPointerInputSourceTouchpad) ==
++                      static_cast<int>(kClayPointerInputSourceTouchpad));
+         headless_engine_->SendPointerEvents(
+             reinterpret_cast<ClayPointerEvent*>(event), 1);
