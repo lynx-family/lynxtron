@@ -36,10 +36,9 @@ lynxtron_product_name = "Lynxtron"
 enable_lynxtron_testbench_replay =
     (is_mac || is_linux) && enable_testbench_replay
 
-# TODO(Guo Xi): We need to consider how to generate version numbers, referring to Chrome's approach (as seen in chrome/VERSION)
-lynxtron_version = "1.0.0"
-
 declare_args() {
+  lynxtron_version = "1.0.0"
+
   # Locales used by macOS-specific localized bundle resources. The entries use
   # Chromium locale names and are converted to Apple output names below.
   lynxtron_mac_locales = [
@@ -166,6 +165,15 @@ copy("lynxtron_win_resource_files") {
     "shell/app/resources/win/resource.h",
   ]
   outputs = [ "$target_gen_dir/win-resources/{{source_file_part}}" ]
+}
+
+templated_file("lynxtron_version_file") {
+  deps = [ ":lynxtron_version_args" ]
+
+  template = "build/templates/version_string.tmpl"
+  output = "$root_build_dir/version"
+
+  args_files = get_target_outputs(":lynxtron_version_args")
 }
 
 lynx_bts_bundle_deps = [
@@ -1352,7 +1360,10 @@ template("dist_zip") {
 }
 
 dist_zip("lynxtron_dist_zip") {
-  data_deps = [ ":lynxtron_app" ]
+  data_deps = [
+    ":lynxtron_app",
+    ":lynxtron_version_file",
+  ]
   if (is_win) {
     data_deps += lynxtron_win_dist_extra_deps
     data = [

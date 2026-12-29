@@ -12,6 +12,12 @@ if (parsed.prerelease && parsed.prerelease.length > 0) {
   prerelease = parsed.prerelease.join('.');
 }
 
+const lastPrerelease = prerelease ? parsed.prerelease[parsed.prerelease.length - 1] : '0';
+const prereleaseNumber =
+  typeof lastPrerelease === 'number' && lastPrerelease >= 0 && lastPrerelease <= 65535
+    ? lastPrerelease
+    : '0';
+
 const {
   major,
   minor,
@@ -24,6 +30,6 @@ fs.writeFileSync(outputPath, JSON.stringify({
   minor,
   patch,
   prerelease,
-  prerelease_number: prerelease ? parsed.prerelease[parsed.prerelease.length - 1] : '0',
+  prerelease_number: prereleaseNumber,
   has_prerelease: prerelease === '' ? 0 : 1
 }, null, 2));

@@ -25,6 +25,13 @@ const publishPrepareSource = fs.readFileSync(
 );
 const ciWorkflowPath = path.resolve(__dirname, '../../../../.github/workflows/ci.yml');
 const ciJobs = yaml.load(fs.readFileSync(ciWorkflowPath, 'utf8')).jobs;
+const linuxBuildActionPath = path.resolve(
+  __dirname,
+  '../../../../.github/actions/linux-lynxtron-build/action.yml'
+);
+const linuxBuildAction = yaml.load(
+  fs.readFileSync(linuxBuildActionPath, 'utf8')
+);
 const windowsBuildActionPath = path.resolve(
   __dirname,
   '../../../../.github/actions/windows-lynxtron-build/action.yml'
@@ -354,4 +361,41 @@ test('runtime packages are prepared and verified before publishing the framework
   const framework = steps.findIndex(step => step.name === 'Publish');
   assert.ok(prepare >= 0 && prepare < verify && verify < framework);
   assert.match(steps[verify].run, /runtime-npm\/publish.cjs/);
+});
+
+test('Linux and Windows publish builds pass the release version to GN packaging', () => {
+  for (const jobName of [
+    'build-linux',
+    'build-linux-devtool',
+    'build-windows',
+    'build-windows-devtool',
+  ]) {
+    const buildStep = jobs[jobName].steps.find(
+      (step) => step.uses && step.uses.includes('lynxtron-build')
+    );
+    assert.equal(
+      buildStep.with['lynxtron-version'],
+      '${{ needs.get-version.outputs.version }}',
+      `${jobName} must pass lynxtron-version to its build action`
+    );
+  }
+
+  for (const [label, action, stepName] of [
+    ['linux-lynxtron-build', linuxBuildAction, 'Build Linux Lynxtron'],
+    ['windows-lynxtron-build', windowsBuildAction, 'Build Lynxtron'],
+  ]) {
+    assert.ok(action.inputs['lynxtron-version'], `${label} must accept lynxtron-version`);
+    const buildStep = action.runs.steps.find((step) => step.name === stepName);
+    assert.equal(
+      buildStep.env.LYNXTRON_VERSION,
+      '${{ inputs.lynxtron-version }}',
+      `${label} must pass lynxtron-version through step env`
+    );
+    assert.doesNotMatch(
+      buildStep.run,
+      /inputs\.lynxtron-version/,
+      `${label} must not interpolate inputs.lynxtron-version directly into shell script`
+    );
+    assert.match(buildStep.run, /--lynxtron-version/);
+  }
 });
