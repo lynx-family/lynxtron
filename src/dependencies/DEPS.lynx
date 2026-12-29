@@ -11,7 +11,7 @@ deps = {
     '../lynx': {
         'type': 'solution',
         'url': 'https://github.com/lynx-family/lynx.git',
-        'commit': '81aff4d27f9bfedf6ee958827f6bd685000fb960',
+        'commit': '1b776e71bed3e0e32e66572984f7bf20f28d4864',
         "deps_file": "dependencies/DEPS.lynxtron",
         "ignore_in_git": True,
     },
