@@ -1,0 +1,341 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynxtron Authors <scripts@lynxtron>
+Date: Wed, 30 Dec 2026 14:51:23 +0800
+Subject: [PATCH] [BugFix][Clay] Preserve scroll offsets for reparented z-index
+ views
+
+Report scroll ancestors crossed by platform reparenting and compensate
+using live component offsets on the UI thread. Refresh dependent views
+without transitions and clean registration on destruction.
+
+Preserve fixed/ordinary positioning and already inherited offsets. Keep
+existing layouts, scroll event processing and tests unchanged. Include
+the scroll position contract and source regression tests.
+---
+ .../lynx_adaptor/painting_context_clay.cc     |  9 +++
+ .../clay/lynx_adaptor/painting_context_clay.h |  3 +
+ clay/ui/component/scroll_view.cc         |  7 ++
+ .../ui/component/scroll_view_unittests.cc     | 58 +++++++++++++++
+ .../ui/component/spec/scroll_position_spec.md | 22 ++++++
+ clay/ui/component/view_context.cc        | 70 +++++++++++++++++++
+ clay/ui/component/view_context.h         | 10 +++
+ core/public/painting_ctx_platform_impl.h |  5 ++
+ core/renderer/dom/element_container.cc   | 13 ++++
+ 9 files changed, 197 insertions(+)
+ create mode 100644 clay/ui/component/spec/scroll_position_spec.md
+
+diff --git a/clay/lynx_adaptor/painting_context_clay.cc b/clay/lynx_adaptor/painting_context_clay.cc
+index ba82fe24cb15ea15b2b4fc84803ca3e3bcca3107..fcc368bce7486629902366ea585477ba4468c753 100644
+--- a/clay/lynx_adaptor/painting_context_clay.cc
++++ b/clay/lynx_adaptor/painting_context_clay.cc
+@@ -341,4 +341,13 @@ void PaintingContextClay::UpdateLayout(int tag, float x, float y, float width,
+ }
+
++void PaintingContextClay::UpdateLayoutScrollAncestors(
++    int tag, float left, float top, const std::vector<int32_t>& ancestors) {
++  Enqueue([view_context = view_context_, tag, left, top, ancestors]() {
++    view_context->UpdateLayoutScrollAncestors(tag, MaybeRoundLayoutMetric(left),
++                                              MaybeRoundLayoutMetric(top),
++                                              ancestors);
++  });
++}
++
+ // Invoked by MTS/worklet
+ void PaintingContextClay::Invoke(
+diff --git a/clay/lynx_adaptor/painting_context_clay.h b/clay/lynx_adaptor/painting_context_clay.h
+index fadcc9634a5f95314344590a9477b1fb08be5cef..f201078f0db3792b17ce25f4e5af04b36a709959 100644
+--- a/clay/lynx_adaptor/painting_context_clay.h
++++ b/clay/lynx_adaptor/painting_context_clay.h
+@@ -105,4 +105,7 @@ class PaintingContextClay : public PaintingCtxPlatformImpl,
+                     const float* sticky, float max_height, uint32_t node_index,
+                     bool display_none) override;
++  void UpdateLayoutScrollAncestors(
++      int tag, float left, float top,
++      const std::vector<int32_t>& ancestors) override;
+   void Invoke(int64_t id, const std::string& method, const pub::Value& params,
+               const std::function<void(int32_t code, const pub::Value& data)>&
+diff --git a/clay/ui/component/scroll_view.cc b/clay/ui/component/scroll_view.cc
+index 76197a259f4a879cdd58b416d8322378a043f207..8670db0adf42314da44b633eefa4d499c3c95c0b 100644
+--- a/clay/ui/component/scroll_view.cc
++++ b/clay/ui/component/scroll_view.cc
+@@ -24,4 +24,5 @@
+ #include "clay/ui/component/nested_scroll/nested_scrollable.h"
+ #include "clay/ui/component/page_view.h"
++#include "clay/ui/component/scroll_wrapper.h"
+ #include "clay/ui/component/view_callback/scroll_event_callback_manager.h"
+ #include "clay/ui/component/view_context.h"
+@@ -675,4 +676,10 @@ void ScrollView::DidScroll() {
+   NestedScrollable::DidScroll();
+
++  if (auto* context = page_view_->GetViewContext()) {
++    int scroll_id =
++        Parent() && Parent()->Is<ScrollWrapper>() ? Parent()->id() : id();
++    context->UpdateScrollDependentViews(scroll_id);
++  }
++
+   // Trigger ScrollWrapper and descendants to be updated in a11y system.
+ #ifdef ENABLE_ACCESSIBILITY
+diff --git a/clay/ui/component/scroll_view_unittests.cc b/clay/ui/component/scroll_view_unittests.cc
+index 49c5deecdc663026f91e5997181eff584294e5f2..a7f70327c5ef6314275bde1a0184c8f07838123c 100644
+--- a/clay/ui/component/scroll_view_unittests.cc
++++ b/clay/ui/component/scroll_view_unittests.cc
+@@ -12,4 +12,5 @@
+ #include "clay/ui/component/scroll_wrapper.h"
+ #include "clay/ui/component/view.h"
++#include "clay/ui/component/view_context.h"
+ #include "clay/ui/event/gesture_event.h"
+ #include "clay/ui/gesture_handler/gesture_detector.h"
+@@ -219,4 +220,61 @@ TEST_F_UI(PaintingContextScrollTest, RemovedViewReturnsUnconsumedDelta) {
+ }
+
++class ScrollDependentViewTest : public UITest {
++ protected:
++  void UISetUp() override {
++    context_ = std::make_unique<ViewContext>(page_.get(), nullptr);
++    ASSERT_TRUE(context_->CreateView(0, "page"));
++    ASSERT_TRUE(context_->CreateView(1, "scroll-view"));
++    context_->AddView(1, 0, 0);
++    context_->SetBounds(1, 10, 20, 100, 100);
++    ASSERT_TRUE(context_->CreateView(2, "view"));
++    context_->AddView(2, 1, 0);
++    context_->SetBounds(2, 0, 0, 100, 500);
++    ASSERT_TRUE(context_->CreateView(3, "view"));
++    context_->AddView(3, 0, 1);
++    context_->SetBounds(3, 30, 220, 50, 20);
++    Layout();
++  }
++
++  void UITearDown() override { context_->ResetPageView(); }
++
++  ScrollView* Scroller() {
++    return static_cast<ScrollWrapper*>(context_->FindViewByViewId(1))
++        ->GetScrollView();
++  }
++
++  std::unique_ptr<ViewContext> context_;
++};
++
++TEST_F_UI(ScrollDependentViewTest, HoistedViewUsesLiveScrollOffset) {
++  Scroller()->OnScrollUpdate(60);
++  context_->UpdateLayoutScrollAncestors(3, 30, 220, {1});
++  context_->SetBounds(3, 30, 220, 50, 20);
++  auto* tooltip = context_->FindViewByViewId(3);
++  EXPECT_FLOAT_EQ(tooltip->Left(), 30);
++  EXPECT_FLOAT_EQ(tooltip->Top(), 160);
++
++  Scroller()->OnScrollUpdate(90);
++  EXPECT_FLOAT_EQ(tooltip->Top(), 130);
++
++  // A repeated layout must not subtract the same offset twice.
++  context_->UpdateLayoutScrollAncestors(3, 30, 220, {1});
++  context_->SetBounds(3, 30, 220, 50, 20);
++  EXPECT_FLOAT_EQ(tooltip->Top(), 130);
++
++  // Switching to fixed or ordinary positioning clears the dependency.
++  context_->UpdateLayoutScrollAncestors(3, 30, 220, {});
++  Scroller()->OnScrollUpdate(120);
++  EXPECT_FLOAT_EQ(tooltip->Top(), 220);
++}
++
++TEST_F_UI(ScrollDependentViewTest, DestroyedHoistedViewIsNotUpdated) {
++  context_->UpdateLayoutScrollAncestors(3, 30, 220, {1});
++  context_->RemoveView(3, 0);
++  ASSERT_TRUE(context_->DestroyView(3));
++  Scroller()->OnScrollUpdate(60);
++  EXPECT_EQ(context_->FindViewByViewId(3), nullptr);
++}
++
+ TEST_F_UI(ScrollViewTest, ScrollToId) {
+   std::unique_ptr<View> view_a = std::make_unique<View>(-1, page_.get());
+diff --git a/clay/ui/component/spec/scroll_position_spec.md b/clay/ui/component/spec/scroll_position_spec.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..8f7a4e7fe575b43fbd0465ff375ddc414fb58680
+--- /dev/null
++++ b/clay/ui/component/spec/scroll_position_spec.md
+@@ -0,0 +1,22 @@
++# Scroll Position Contract
++
++## Reparented z-index views
++
++The DOM render tree and the platform view tree can differ when a nonzero
++z-index moves a view to an enclosing stacking context.
++
++- The DOM layer reports the scroll ancestors crossed between the render parent
++  and the platform parent, together with the unscrolled platform layout origin.
++- Clay subtracts the current paint scroll offsets of those ancestors from that
++  origin. Scroll wrappers resolve to their inner scroll views.
++- The platform parent and its ancestors are excluded from this compensation:
++  their scrolling is already applied by the platform render tree.
++- Scrolling updates dependent view positions without requiring another DOM
++  layout. Repeated layouts always use the unscrolled origin.
++- Fixed views do not inherit this compensation. Removing the z-index
++  dependency restores the current unscrolled layout origin.
++- Destroying a dependent view removes its registered layout state.
++
++The component layer owns the live scroll offsets and dependent view positions.
++The painting adaptor transfers immutable ancestor IDs through the UI operation
++queue; it does not read component state on the DOM thread.
+diff --git a/clay/ui/component/view_context.cc b/clay/ui/component/view_context.cc
+index 660b5be5739bbfba4c2b6efd16a1537f42d7fdf5..7b5647058f8c613c39686aaec7a3e273195e200e 100644
+--- a/clay/ui/component/view_context.cc
++++ b/clay/ui/component/view_context.cc
+@@ -5,4 +5,5 @@
+ #include "clay/ui/component/view_context.h"
+
++#include <algorithm>
+ #include <list>
+ #include <map>
+@@ -30,4 +31,6 @@
+ #include "clay/ui/component/native_view.h"
+ #include "clay/ui/component/page_view.h"
++#include "clay/ui/component/scroll_view.h"
++#include "clay/ui/component/scroll_wrapper.h"
+ #include "clay/ui/component/view.h"
+ #include "clay/ui/component/xelement_tag_mapping.h"
+@@ -172,4 +175,5 @@ bool ViewContext::CreateView(int id, const std::string& tag_name) {
+   view->SetDestructListener([this](BaseView* view) {
+     external_memory_report_candidate_ids_.erase(view->id());
++    scroll_dependent_layouts_.erase(view->id());
+     view_map_.erase(view->id());
+   });
+@@ -297,4 +301,5 @@ bool ViewContext::DestroyView(int id) {
+   if (view->IsDelayDestroy()) {
+     external_memory_report_candidate_ids_.erase(id);
++    scroll_dependent_layouts_.erase(id);
+     view_map_.erase(id);
+     return true;
+@@ -512,4 +517,11 @@ void ViewContext::SetBounds(int id, float left, float top, float width,
+
+   FIND_VIEW_WITH_ID_OR_RET;
++  auto layout = scroll_dependent_layouts_.find(id);
++  if (layout != scroll_dependent_layouts_.end()) {
++    layout->second.origin = FloatPoint(left, top);
++    auto offset = GetLayoutScrollOffset(layout->second);
++    left -= offset.x();
++    top -= offset.y();
++  }
+   view->SetBound(
+       GetPageView()->RoundPixels(left), GetPageView()->RoundPixels(top),
+@@ -521,4 +533,62 @@ void ViewContext::SetBounds(int id, float left, float top, float width,
+ }
+
++FloatPoint ViewContext::GetLayoutScrollOffset(
++    const ScrollDependentLayout& layout) const {
++  FloatPoint offset;
++  for (int id : layout.ancestors) {
++    auto it = view_map_.find(id);
++    if (it == view_map_.end()) {
++      continue;
++    }
++    BaseView* ancestor = it->second;
++    if (ancestor->Is<ScrollWrapper>()) {
++      ancestor = static_cast<ScrollWrapper*>(ancestor)->GetScrollView();
++    }
++    offset += ancestor->GetScrollOffsetForPaint();
++  }
++  return offset;
++}
++
++void ViewContext::UpdateLayoutScrollAncestors(
++    int id, float left, float top, const std::vector<int32_t>& ancestors) {
++  if (ancestors.empty() && scroll_dependent_layouts_.count(id) == 0) {
++    return;
++  }
++  FIND_VIEW_WITH_ID_OR_RET;
++  FloatPoint offset;
++  if (ancestors.empty()) {
++    scroll_dependent_layouts_.erase(id);
++  } else {
++    auto& layout = scroll_dependent_layouts_[id];
++    layout.origin = FloatPoint(left, top);
++    layout.ancestors = ancestors;
++    offset = GetLayoutScrollOffset(layout);
++  }
++  view->SetX(GetPageView()->RoundPixels(left - offset.x()));
++  view->SetY(GetPageView()->RoundPixels(top - offset.y()));
++}
++
++void ViewContext::UpdateScrollDependentViews(int scroll_id) {
++  for (const auto& [id, layout] : scroll_dependent_layouts_) {
++    if (std::find(layout.ancestors.begin(), layout.ancestors.end(),
++                  scroll_id) == layout.ancestors.end()) {
++      continue;
++    }
++    auto* view = FindViewByViewId(id);
++    if (!view || !view->attach_to_tree()) {
++      continue;
++    }
++    auto offset = GetLayoutScrollOffset(layout);
++    // Scrolling changes the coordinate space, not the CSS layout position.
++    // Apply it immediately instead of starting a left/top transition.
++    view->SetProperty(
++        ClayAnimationPropertyType::kLeft,
++        GetPageView()->RoundPixels(layout.origin.x() - offset.x()), false);
++    view->SetProperty(
++        ClayAnimationPropertyType::kTop,
++        GetPageView()->RoundPixels(layout.origin.y() - offset.y()), false);
++  }
++}
++
+ void ViewContext::SetPaddings(int id, float padding_left, float padding_top,
+                               float padding_right, float padding_bottom) {
+diff --git a/clay/ui/component/view_context.h b/clay/ui/component/view_context.h
+index 458ac2bbfec8a9eba0dfdbaccfc3798b36954efb..cd13536b10afe67ebb78786785190a4615393b1f 100644
+--- a/clay/ui/component/view_context.h
++++ b/clay/ui/component/view_context.h
+@@ -185,4 +185,8 @@ class ViewContext : public std::enable_shared_from_this<ViewContext> {
+   void SetBounds(int id, float left, float top, float width, float height);
+
++  void UpdateLayoutScrollAncestors(int id, float left, float top,
++                                   const std::vector<int32_t>& ancestors);
++  void UpdateScrollDependentViews(int scroll_id);
++
+   void SetPaddings(int id, float padding_left, float padding_top,
+                    float padding_right, float padding_bottom);
+@@ -368,4 +372,10 @@ class ViewContext : public std::enable_shared_from_this<ViewContext> {
+
+   std::unordered_map<int, BaseView*> view_map_;
++  struct ScrollDependentLayout {
++    FloatPoint origin;
++    std::vector<int32_t> ancestors;
++  };
++  FloatPoint GetLayoutScrollOffset(const ScrollDependentLayout& layout) const;
++  std::unordered_map<int, ScrollDependentLayout> scroll_dependent_layouts_;
+   std::set<std::string> events_;
+   uint32_t unique_id_ = 0;
+diff --git a/core/public/painting_ctx_platform_impl.h b/core/public/painting_ctx_platform_impl.h
+index faf626f4446ed34a11bcaf2e3949fd05cbb72113..8dcb367e6d10f6a42f6977ca40ac01ea8aac0c8b 100644
+--- a/core/public/painting_ctx_platform_impl.h
++++ b/core/public/painting_ctx_platform_impl.h
+@@ -190,4 +190,9 @@ class PaintingCtxPlatformImpl {
+                             float max_height, uint32_t node_index,
+                             bool display_none) = 0;
++  // Scroll ancestors omitted from the platform parent chain of a z-index node.
++  // Platforms that reparent views can apply their live offsets on the UI
++  // thread.
++  virtual void UpdateLayoutScrollAncestors(
++      int tag, float left, float top, const std::vector<int32_t>& ancestors) {}
+   virtual void RecordInitialLynxUITreeForReplay(
+       std::vector<InitialLynxUITreeNodeForReplay> nodes) {}
+diff --git a/core/renderer/dom/element_container.cc b/core/renderer/dom/element_container.cc
+index 38572a3dc0323dfb5f4c5135b887c9b051b4447f..6ce98ffc5904e59e11147a22f2514d028d0d0202 100644
+--- a/core/renderer/dom/element_container.cc
++++ b/core/renderer/dom/element_container.cc
+@@ -647,4 +647,17 @@ void ElementContainer::UpdateLayout(float left, float top,
+   last_top_ = top;
+   if (!element()->IsLayoutOnly()) {
++    std::vector<int32_t> scroll_ancestors;
++    if (!element()->IsFixedNewOrUnified() && element()->ZIndex() != 0) {
++      auto* ui_parent = parent();
++      auto* ancestor = element()->render_parent();
++      while (ancestor && ui_parent && ui_parent->element() != ancestor) {
++        if (ancestor->is_scroll_view()) {
++          scroll_ancestors.push_back(ancestor->impl_id());
++        }
++        ancestor = ancestor->parent();
++      }
++    }
++    painting_context()->impl()->UpdateLayoutScrollAncestors(
++        element()->impl_id(), left, top, scroll_ancestors);
+     if (need_update_impl) {  // Update to impl layer
+       painting_context()->UpdateLayout(
