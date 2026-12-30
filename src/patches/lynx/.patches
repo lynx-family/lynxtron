@@ -16,3 +16,4 @@
 0024-BugFix-Harmony-Consume-hidden-Canvas-frames-before-raster.patch
 0025-BugFix-Harmony-Preserve-physical-input-source-for-drag-scroll.patch
 0026-BugFix-Harmony-Suppress-duplicate-mouse-origin-touch-reports.patch
+0027-Feature-Harmony-Forward-unified-file-drag-events.patch

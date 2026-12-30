@@ -1,0 +1,192 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynxtron Authors <scripts@lynxtron>
+Date: Wed, 30 Dec 2026 11:25:02 +0800
+Subject: [PATCH] [Feature][Harmony] Forward unified file drag events
+
+Add an additive windowless drag ABI and forward enter, over, leave and
+drop events through the existing UI-owned DragDropService. Copy file
+metadata before posting work and clear the input callback on destruction.
+
+Rebase source patch 0030 onto the current Lynxtron dependency stack.
+Keep current renderer lifecycle and other platform input paths unchanged.
+Host UDMF decoding and permissions are outside this patch.
+---
+ .../capi/lynx_windowless_renderer_capi.h      | 35 ++++++++++++
+ .../public/lynx_windowless_renderer.h         |  6 ++
+ .../windowless/lynx_ui_renderer_windowless.cc | 55 +++++++++++++++++++
+ .../windowless/lynx_windowless_renderer.cc    | 12 ++++
+ .../lynx_windowless_renderer_priv.h           |  1 +
+ 5 files changed, 109 insertions(+)
+
+diff --git a/platform/embedder/public/capi/lynx_windowless_renderer_capi.h b/platform/embedder/public/capi/lynx_windowless_renderer_capi.h
+index 4179e811c1dcdb2404869a867fb2285561a21354..8d827b96e60168a50430b61342f9c7b1315f07a7 100644
+--- a/platform/embedder/public/capi/lynx_windowless_renderer_capi.h
++++ b/platform/embedder/public/capi/lynx_windowless_renderer_capi.h
+@@ -293,4 +293,39 @@ LYNX_CAPI_EXPORT void lynx_windowless_renderer_send_key_event(
+     lynx_windowless_renderer_t*, lynx_key_event_t* event);
+
++// The phase of a platform drag-and-drop event sent to a windowless renderer.
++typedef enum lynx_drag_event_type_e {
++  kLynxDragEventEnter = 0,
++  kLynxDragEventOver,
++  kLynxDragEventLeave,
++  kLynxDragEventDrop,
++} lynx_drag_event_type_e;
++
++// One filesystem item carried by a platform drag-and-drop event. All string
++// pointers only need to remain valid for the duration of
++// lynx_windowless_renderer_send_drag_event().
++typedef struct lynx_drag_file_t {
++  size_t struct_size;
++  const char* path;
++  const char* name;
++  const char* type;
++  int64_t size;
++  int64_t last_modified;
++} lynx_drag_file_t;
++
++// Platform drag-and-drop input for a windowless renderer. Coordinates are
++// physical pixels relative to the renderer surface, matching pointer input.
++typedef struct lynx_drag_event_t {
++  size_t struct_size;
++  lynx_drag_event_type_e type;
++  double x;
++  double y;
++  const lynx_drag_file_t* files;
++  size_t file_count;
++} lynx_drag_event_t;
++
++// Sends a platform drag-and-drop event to the windowless renderer.
++LYNX_CAPI_EXPORT void lynx_windowless_renderer_send_drag_event(
++    lynx_windowless_renderer_t*, const lynx_drag_event_t* event);
++
+ /* ----- Callbacks for platform function ----- */
+ typedef const char* (*get_clipboard_data)(lynx_windowless_renderer_t*);
+diff --git a/platform/embedder/public/lynx_windowless_renderer.h b/platform/embedder/public/lynx_windowless_renderer.h
+index b33f112e1a22f2e1ee324d7d57ea1de82b4f4a21..2f02791865f11e211e2db5f76beec7e9a89613d0 100644
+--- a/platform/embedder/public/lynx_windowless_renderer.h
++++ b/platform/embedder/public/lynx_windowless_renderer.h
+@@ -336,4 +336,10 @@ class LynxWindowlessRenderer
+   }
+
++  void SendDragEvent(const lynx_drag_event_t* event) {
++    if (windowless_renderer_) {
++      lynx_windowless_renderer_send_drag_event(windowless_renderer_, event);
++    }
++  }
++
+   /* ----- Callbacks for platform function ----- */
+   virtual const char* GetClipboardData() { return ""; }
+diff --git a/platform/embedder/windowless/lynx_ui_renderer_windowless.cc b/platform/embedder/windowless/lynx_ui_renderer_windowless.cc
+index f52287dacb5d8ead4ed4dfb7746975dceb64b05c..0f143db88901b042d73f56a78b31e37b1a71f398 100644
+--- a/platform/embedder/windowless/lynx_ui_renderer_windowless.cc
++++ b/platform/embedder/windowless/lynx_ui_renderer_windowless.cc
+@@ -8,7 +8,9 @@
+ #include <cstddef>
+ #include <cstdio>
++#include <list>
+ #include <memory>
+ #include <string>
+ #include <type_traits>
++#include <unordered_map>
+ #include <utility>
+
+@@ -21,4 +23,5 @@
+ #include "clay/lynx_adaptor/vsync/vsync_monitor_adaptor.h"
+ #include "clay/net/loader/resource_loader_creator_service.h"
++#include "clay/shell/common/services/drag_drop_service.h"
+ #if defined(OS_LINUX)
+ #include "clay/shell/common/services/error_reporting_service.h"
+@@ -115,4 +118,55 @@ LynxUIRendererWindowless::LynxUIRendererWindowless(lynx_view_builder_t* builder)
+                                    nullptr, nullptr);
+   };
++  windowless_renderer_->send_drag_event = [this](
++                                              const lynx_drag_event_t* event) {
++    if (!event || event->struct_size < sizeof(lynx_drag_event_t) ||
++        !headless_engine_) {
++      return;
++    }
++    auto service_manager = headless_engine_->GetServiceManager();
++    if (!service_manager) {
++      return;
++    }
++    clay::Puppet<clay::Owner::kPlatform, clay::DragDropService>
++        drag_drop_service =
++            service_manager->GetService<clay::DragDropService>();
++    clay::FloatPoint point(static_cast<float>(event->x),
++                           static_cast<float>(event->y));
++    switch (event->type) {
++      case kLynxDragEventEnter:
++      case kLynxDragEventOver:
++        drag_drop_service.Act(
++            [point](auto& impl) { impl.OnPlatformDragEnterAndOver(point); });
++        break;
++      case kLynxDragEventLeave:
++        drag_drop_service.Act([](auto& impl) { impl.OnPlatformDragLeave(); });
++        break;
++      case kLynxDragEventDrop: {
++        std::list<std::unordered_map<std::string, std::string>> files;
++        if (event->files) {
++          for (size_t i = 0; i < event->file_count; ++i) {
++            const lynx_drag_file_t& file = event->files[i];
++            if (file.struct_size < sizeof(lynx_drag_file_t) || !file.path ||
++                file.path[0] == '\0') {
++              continue;
++            }
++            std::unordered_map<std::string, std::string> item;
++            item[clay::kDragDropPathKey] = file.path;
++            item[clay::kDragDropNameKey] = file.name ? file.name : "";
++            item[clay::kDragDropTypeKey] = file.type ? file.type : "";
++            item[clay::kDragDropSizeKey] = std::to_string(file.size);
++            item[clay::kDragDropLastModifiedKey] =
++                std::to_string(file.last_modified);
++            files.emplace_back(std::move(item));
++          }
++        }
++        drag_drop_service.Act(
++            [point, files = std::move(files)](auto& impl) mutable {
++              impl.OnPlatformDragDrop(point, clay::kDragFileType, "", files);
++            });
++        break;
++      }
++    }
++  };
+   main_thread_id_ = std::this_thread::get_id();
+   static size_t sTaskRunnerIdentifiers = 0;
+@@ -225,4 +279,5 @@ LynxUIRendererWindowless::~LynxUIRendererWindowless() {
+   windowless_renderer_->send_pointer_event = nullptr;
+   windowless_renderer_->send_key_event = nullptr;
++  windowless_renderer_->send_drag_event = nullptr;
+ }
+
+diff --git a/platform/embedder/windowless/lynx_windowless_renderer.cc b/platform/embedder/windowless/lynx_windowless_renderer.cc
+index a27a3f007bbd614c3dd28e58cb23450aa1d5e675..96c1359a9cb12533a85cb64d33f429b7532299b2 100644
+--- a/platform/embedder/windowless/lynx_windowless_renderer.cc
++++ b/platform/embedder/windowless/lynx_windowless_renderer.cc
+@@ -204,4 +204,16 @@ LYNX_EXTERN_C void lynx_windowless_renderer_send_key_event(
+ }
+
++LYNX_EXTERN_C void lynx_windowless_renderer_send_drag_event(
++    lynx_windowless_renderer_t* renderer, const lynx_drag_event_t* event) {
++  if (!renderer || !event) {
++    return;
++  }
++  auto* impl =
++      reinterpret_cast<lynx::embedder::LynxWindowlessRenderer*>(renderer);
++  if (impl->send_drag_event) {
++    impl->send_drag_event(event);
++  }
++}
++
+ LYNX_EXTERN_C void lynx_windowless_renderer_bind_get_clipboard_data(
+     lynx_windowless_renderer_t* renderer,
+diff --git a/platform/embedder/windowless/lynx_windowless_renderer_priv.h b/platform/embedder/windowless/lynx_windowless_renderer_priv.h
+index 87830a4e87125c47264157c84acabda6cc93f679..ac62e5f0ee8c36dfe1e1df695cda5adf7f2f83ee 100644
+--- a/platform/embedder/windowless/lynx_windowless_renderer_priv.h
++++ b/platform/embedder/windowless/lynx_windowless_renderer_priv.h
+@@ -98,4 +98,5 @@ class LynxWindowlessRenderer
+   std::function<void(lynx_pointer_event_t* event)> send_pointer_event = nullptr;
+   std::function<void(lynx_key_event_t* event)> send_key_event = nullptr;
++  std::function<void(const lynx_drag_event_t* event)> send_drag_event = nullptr;
+
+   ~LynxWindowlessRenderer();
