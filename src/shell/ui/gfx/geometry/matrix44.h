@@ -17,7 +17,6 @@
 #include <optional>
 
 #include "base/check_op.h"
-#include "base/component_export.h"
 #include "base/containers/span.h"
 #include "ui/gfx/geometry/double4.h"
 
@@ -44,7 +43,7 @@ struct DecomposedTransform;
 // The components correspond to the DOMMatrix mij (i,j = 1..4) components:
 //   i = col + 1
 //   j = row + 1
-class COMPONENT_EXPORT(GEOMETRY_SKIA) Matrix44 {
+class Matrix44 {
  public:
   enum UninitializedTag { kUninitialized };
 

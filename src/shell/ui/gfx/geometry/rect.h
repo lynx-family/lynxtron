@@ -20,7 +20,6 @@
 #include <iosfwd>
 #include <string>
 
-#include "base/component_export.h"
 #include "base/containers/span.h"
 #include "base/numerics/clamped_math.h"
 #include "base/numerics/safe_conversions.h"
@@ -39,7 +38,7 @@ typedef struct CGRect CGRect;
 
 namespace gfx {
 
-class COMPONENT_EXPORT(GEOMETRY) Rect {
+class Rect {
  public:
   constexpr Rect() = default;
   constexpr Rect(int width, int height) : size_(width, height) {}
@@ -285,19 +284,18 @@ class COMPONENT_EXPORT(GEOMETRY) Rect {
   gfx::Size size_;
 };
 
-COMPONENT_EXPORT(GEOMETRY) Rect operator+(const Rect& lhs, const Vector2d& rhs);
-COMPONENT_EXPORT(GEOMETRY) Rect operator-(const Rect& lhs, const Vector2d& rhs);
+Rect operator+(const Rect& lhs, const Vector2d& rhs);
+Rect operator-(const Rect& lhs, const Vector2d& rhs);
 
 inline Rect operator+(const Vector2d& lhs, const Rect& rhs) {
   return rhs + lhs;
 }
 
-COMPONENT_EXPORT(GEOMETRY) Rect IntersectRects(const Rect& a, const Rect& b);
-COMPONENT_EXPORT(GEOMETRY) Rect UnionRects(const Rect& a, const Rect& b);
-COMPONENT_EXPORT(GEOMETRY) Rect UnionRects(base::span<const Rect> rects);
-COMPONENT_EXPORT(GEOMETRY)
+Rect IntersectRects(const Rect& a, const Rect& b);
+Rect UnionRects(const Rect& a, const Rect& b);
+Rect UnionRects(base::span<const Rect> rects);
 Rect UnionRectsEvenIfEmpty(const Rect& a, const Rect& b);
-COMPONENT_EXPORT(GEOMETRY) Rect SubtractRects(const Rect& a, const Rect& b);
+Rect SubtractRects(const Rect& a, const Rect& b);
 
 // Constructs a rectangle with |p1| and |p2| as opposite corners.
 //
@@ -305,7 +303,7 @@ COMPONENT_EXPORT(GEOMETRY) Rect SubtractRects(const Rect& a, const Rect& b);
 // points", except that we consider points on the right/bottom edges of the
 // rect to be outside the rect.  So technically one or both points will not be
 // contained within the rect, because they will appear on one of these edges.
-COMPONENT_EXPORT(GEOMETRY) Rect BoundingRect(const Point& p1, const Point& p2);
+Rect BoundingRect(const Point& p1, const Point& p2);
 
 // Scales the rect and returns the enclosing rect. The components are clamped
 // if they would overflow.
@@ -374,13 +372,11 @@ inline Rect ScaleToRoundedRect(const Rect& rect, float scale) {
 // the distance between the edge and the nearest integer grid is smaller than
 // `error`, the edge is snapped to the integer grid.  The default error is 0.001
 // , which is used by cc/viz. Use this when scaling the window/layer size.
-COMPONENT_EXPORT(GEOMETRY)
 Rect ScaleToEnclosingRectIgnoringError(const Rect& rect,
                                        float scale,
                                        float error = 0.001f);
 
 // Return a maximum rectangle that is covered by the a or b.
-COMPONENT_EXPORT(GEOMETRY)
 Rect MaximumCoveredRect(const Rect& a, const Rect& b);
 
 // This is declared here for use in gtest-based unit tests but is defined in

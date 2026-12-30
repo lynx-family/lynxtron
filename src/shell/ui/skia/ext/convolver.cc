@@ -12,10 +12,9 @@
 
 #include "base/check_op.h"
 #include "base/notreached.h"
+#include "skia/core/sk_types.h"
 #include "skia/ext/convolver_SSE2.h"
 #include "skia/ext/convolver_neon.h"
-#include "third_party/skia/include/core/SkSize.h"
-#include "third_party/skia/include/core/SkTypes.h"
 
 namespace skia {
 

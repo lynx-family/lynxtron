@@ -21,12 +21,11 @@
 #include <string>
 #include <utility>
 
-#include "base/component_export.h"
 #include "ui/gfx/geometry/vector2d_f.h"
 
 namespace gfx {
 
-class COMPONENT_EXPORT(GEOMETRY) Vector2d {
+class Vector2d {
  public:
   constexpr Vector2d() : x_(0), y_(0) {}
   constexpr Vector2d(int x, int y) : x_(x), y_(y) {}
@@ -84,7 +83,7 @@ class COMPONENT_EXPORT(GEOMETRY) Vector2d {
   int y_;
 };
 
-COMPONENT_EXPORT(GEOMETRY) Vector2d operator-(const Vector2d&);
+Vector2d operator-(const Vector2d&);
 
 inline Vector2d operator+(const Vector2d& lhs, const Vector2d& rhs) {
   Vector2d result = lhs;

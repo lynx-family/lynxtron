@@ -16,7 +16,7 @@
 
 #include "base/gtest_prod_util.h"
 #include "base/memory/ref_counted.h"
-#include "third_party/skia/modules/skcms/skcms.h"
+#include "skia/skcms/skcms.h"
 #include "ui/gfx/color_space.h"
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size);
@@ -50,10 +50,6 @@ class COLOR_SPACE_EXPORT ICCProfile {
   // in the browser process (and the results from there sent to other
   // processes).
   static ICCProfile FromData(const void* icc_profile, size_t size);
-
-  // Create a profile for a color space. Returns an invalid profile if the
-  // specified space is not expressable as an ICCProfile.
-  static ICCProfile FromColorSpace(const gfx::ColorSpace& color_space);
 
   // Return a ColorSpace that best represents this ICCProfile.
   ColorSpace GetColorSpace() const;

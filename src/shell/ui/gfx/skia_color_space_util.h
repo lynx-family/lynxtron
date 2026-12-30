@@ -9,9 +9,7 @@
 #ifndef LYNXTRON_SHELL_UI_GFX_SKIA_COLOR_SPACE_UTIL_H_
 #define LYNXTRON_SHELL_UI_GFX_SKIA_COLOR_SPACE_UTIL_H_
 
-#include "third_party/skia/include/core/SkColorSpace.h"
-#include "third_party/skia/include/core/SkICC.h"
-#include "third_party/skia/include/core/SkM44.h"
+#include "skia/core/sk_color_space.h"
 
 namespace gfx {
 
@@ -32,10 +30,6 @@ bool SkTransferFnsApproximatelyCancel(const skcms_TransferFunction& a,
                                       const skcms_TransferFunction& b);
 
 bool SkTransferFnIsApproximatelyIdentity(const skcms_TransferFunction& fn);
-
-bool SkM44IsApproximatelyIdentity(const SkM44& m);
-
-SkM44 SkM44FromRowMajor3x3(const float* scale);
 
 }  // namespace gfx
 

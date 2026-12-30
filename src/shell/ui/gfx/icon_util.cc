@@ -22,9 +22,9 @@
 #include "base/win/scoped_hdc.h"
 #include "shell/ui/gfx/geometry/size.h"
 #include "shell/ui/gfx/image/image.h"
+#include "skia/core/sk_bitmap.h"
 #include "skia/ext/image_operations.h"
 #include "skia/ext/skia_utils_win.h"
-#include "third_party/skia/include/core/SkBitmap.h"
 // #include "shell/ui/gfx/image/image_family.h"
 #include "shell/ui/gfx/skbitmap_operations.h"
 

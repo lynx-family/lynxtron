@@ -19,17 +19,14 @@
 #include "base/memory/ref_counted_memory.h"
 #include "base/notreached.h"
 #include "build/build_config.h"
-#include "third_party/skia/include/core/SkBitmap.h"
+#include "skia/core/sk_bitmap.h"
 #include "ui/gfx/geometry/size.h"
 #include "ui/gfx/image/image_internal.h"
 #include "ui/gfx/image/image_platform.h"
 #include "ui/gfx/image/image_png_rep.h"
 #include "ui/gfx/image/image_skia.h"
 
-#if BUILDFLAG(IS_IOS)
-#include "base/apple/foundation_util.h"
-#include "ui/gfx/image/image_skia_util_ios.h"
-#elif BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC)
 #include "base/apple/foundation_util.h"
 #include "base/mac/mac_util.h"
 #include "ui/gfx/image/image_skia_util_mac.h"

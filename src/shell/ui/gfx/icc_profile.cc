@@ -19,11 +19,8 @@
 #include "base/logging.h"
 #include "base/no_destructor.h"
 #include "base/synchronization/lock.h"
-#include "third_party/skia/include/core/SkColorSpace.h"
-#include "third_party/skia/include/core/SkData.h"
-#include "third_party/skia/include/core/SkRefCnt.h"
-#include "third_party/skia/include/encode/SkICC.h"
-#include "third_party/skia/modules/skcms/skcms.h"
+#include "skia/core/sk_color_space.h"
+#include "skia/skcms/skcms.h"
 #include "ui/gfx/skia_color_space_util.h"
 
 namespace gfx {
@@ -105,11 +102,11 @@ void ICCProfile::Internals::Initialize() {
     return;
   }
 
-  // If SkColorSpace will treat the gamma as that of sRGB, then use the named
-  // constants.
-  sk_sp<SkColorSpace> sk_color_space = SkColorSpace::Make(profile);
-  if (!sk_color_space) {
-    DLOG(ERROR) << "Parsed ICC profile but cannot create SkColorSpace from it, "
+  // Validate the profile and check whether its transfer function is close to
+  // sRGB.
+  bool gamma_close_to_srgb = false;
+  if (!skia::ValidateICCProfile(profile, &gamma_close_to_srgb)) {
+    DLOG(ERROR) << "Parsed ICC profile but cannot create ColorSpace from it, "
                    "using sRGB gamma.";
     return;
   }
@@ -117,7 +114,7 @@ void ICCProfile::Internals::Initialize() {
   // We were able to get a parametric representation of the transfer function.
   is_parametric_ = true;
 
-  if (sk_color_space->gammaCloseToSRGB()) {
+  if (gamma_close_to_srgb) {
     return;
   }
 
@@ -209,34 +206,6 @@ bool ICCProfile::IsColorSpaceAccurate() const {
   }
 
   return internals_->is_parametric_;
-}
-
-// static
-ICCProfile ICCProfile::FromColorSpace(const ColorSpace& color_space) {
-  if (!color_space.IsValid()) {
-    return ICCProfile();
-  }
-  if (color_space.GetMatrixID() != ColorSpace::MatrixID::RGB) {
-    DLOG(ERROR) << "Not creating non-RGB ICCProfile";
-    return ICCProfile();
-  }
-  if (color_space.GetRangeID() != ColorSpace::RangeID::FULL) {
-    DLOG(ERROR) << "Not creating non-full-range ICCProfile";
-    return ICCProfile();
-  }
-  skcms_Matrix3x3 to_XYZD50_matrix;
-  color_space.GetPrimaryMatrix(&to_XYZD50_matrix);
-  skcms_TransferFunction fn;
-  if (!color_space.GetTransferFunction(&fn)) {
-    DLOG(ERROR) << "Failed to get ColorSpace transfer function for ICCProfile.";
-    return ICCProfile();
-  }
-  sk_sp<SkData> data = SkWriteICCProfile(fn, to_XYZD50_matrix);
-  if (!data) {
-    DLOG(ERROR) << "Failed to create SkICC.";
-    return ICCProfile();
-  }
-  return FromData(data->data(), data->size());
 }
 
 ICCProfile::Internals::Internals(std::vector<char> data)

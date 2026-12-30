@@ -9,7 +9,6 @@
 #ifndef LYNXTRON_SHELL_UI_GFX_GEOMETRY_INSETS_F_H_
 #define LYNXTRON_SHELL_UI_GFX_GEOMETRY_INSETS_F_H_
 
-#include "base/component_export.h"
 #include "ui/gfx/geometry/insets_outsets_f_base.h"
 
 namespace gfx {
@@ -17,7 +16,7 @@ namespace gfx {
 class OutsetsF;
 
 // A floating point version of gfx::Insets.
-class COMPONENT_EXPORT(GEOMETRY) InsetsF : public InsetsOutsetsFBase<InsetsF> {
+class InsetsF : public InsetsOutsetsFBase<InsetsF> {
  public:
   using InsetsOutsetsFBase::InsetsOutsetsFBase;
 

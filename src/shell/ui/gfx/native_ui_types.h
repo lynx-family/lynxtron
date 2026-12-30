@@ -12,7 +12,6 @@
 #include <stdint.h>
 
 #include "base/compiler_specific.h"
-#include "base/component_export.h"
 #include "base/memory/raw_ptr_exclusion.h"
 #include "build/build_config.h"
 
@@ -85,7 +84,7 @@ using NativeEvent = base::apple::OwnedNSEvent;
 // process as the NSViews and NSWindows that they represent. Require an explicit
 // function call (GetNativeNSView or GetNativeNSWindow) to retrieve the
 // underlying NSView or NSWindow <https://crbug.com/40597366>.
-class COMPONENT_EXPORT(GFX) NativeView : public base::apple::WeakNSView {
+class NativeView : public base::apple::WeakNSView {
  public:
   NativeView();
 #ifdef __OBJC__
@@ -99,7 +98,7 @@ class COMPONENT_EXPORT(GFX) NativeView : public base::apple::WeakNSView {
 #endif  // __OBJC__
   std::string ToString() const;
 };
-class COMPONENT_EXPORT(GFX) NativeWindow : public base::apple::WeakNSWindow {
+class NativeWindow : public base::apple::WeakNSWindow {
  public:
   NativeWindow();
 #ifdef __OBJC__

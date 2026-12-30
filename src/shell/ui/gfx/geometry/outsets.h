@@ -9,7 +9,6 @@
 #ifndef LYNXTRON_SHELL_UI_GFX_GEOMETRY_OUTSETS_H_
 #define LYNXTRON_SHELL_UI_GFX_GEOMETRY_OUTSETS_H_
 
-#include "base/component_export.h"
 #include "base/numerics/clamped_math.h"
 #include "ui/gfx/geometry/insets.h"
 #include "ui/gfx/geometry/insets_outsets_base.h"
@@ -18,7 +17,7 @@ namespace gfx {
 
 // This can be used to represent a space surrounding a rectangle, by
 // "expanding" the rectangle by the outset amount on all four sides.
-class COMPONENT_EXPORT(GEOMETRY) Outsets : public InsetsOutsetsBase<Outsets> {
+class Outsets : public InsetsOutsetsBase<Outsets> {
  public:
   using InsetsOutsetsBase::InsetsOutsetsBase;
 

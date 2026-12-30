@@ -8,6 +8,7 @@
 
 #include "shell/common/skia_util.h"
 
+#include <limits>
 #include <string>
 
 #include "base/files/file_path.h"
@@ -17,9 +18,7 @@
 #include "shell/common/asar/asar_util.h"
 #include "shell/common/data_url.h"
 #include "shell/common/thread_restrictions.h"
-#include "third_party/skia/include/core/SkBitmap.h"
-#include "third_party/skia/include/core/SkImageInfo.h"
-#include "third_party/skia/include/core/SkPixelRef.h"
+#include "skia/core/sk_bitmap.h"
 #include "ui/gfx/codec/jpeg_codec.h"
 #include "ui/gfx/codec/png_codec.h"
 #include "ui/gfx/geometry/size.h"
@@ -128,18 +127,22 @@ bool AddImageSkiaRepFromBuffer(gfx::ImageSkia* image,
     return true;
   }
 
-  if (width == 0 || height == 0) {
+  if (width <= 0 || height <= 0) {
     return false;
   }
 
   auto info = SkImageInfo::MakeN32(width, height, kPremul_SkAlphaType);
-  if (data.size() < info.computeMinByteSize()) {
+  const size_t size_bytes = info.computeMinByteSize();
+  if (size_bytes == 0 || size_bytes == std::numeric_limits<size_t>::max() ||
+      data.size() < size_bytes) {
     return false;
   }
 
   SkBitmap bitmap;
-  bitmap.allocN32Pixels(width, height, false);
-  bitmap.writePixels({info, data.data(), bitmap.rowBytes()});
+  if (!bitmap.tryAllocN32Pixels(width, height, false) ||
+      !bitmap.writePixels({info, data.data(), bitmap.rowBytes()})) {
+    return false;
+  }
 
   image->AddRepresentation(gfx::ImageSkiaRep(bitmap, scale_factor));
   return true;

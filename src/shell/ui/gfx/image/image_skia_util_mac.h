@@ -11,8 +11,6 @@
 
 #include <ApplicationServices/ApplicationServices.h>
 
-#include "base/component_export.h"
-
 using NSSize = CGSize;
 
 #ifdef __OBJC__
@@ -25,22 +23,18 @@ namespace gfx {
 class ImageSkia;
 
 // Converts to ImageSkia from NSImage.
-COMPONENT_EXPORT(GFX) gfx::ImageSkia ImageSkiaFromNSImage(NSImage* image);
+gfx::ImageSkia ImageSkiaFromNSImage(NSImage* image);
 
 // Resizes NSImage to |size| DIP and then converts to ImageSkia.
-COMPONENT_EXPORT(GFX)
 gfx::ImageSkia ImageSkiaFromResizedNSImage(NSImage* image, NSSize size);
 
 // Converts to NSImage from ImageSkia. Uses the sRGB color space.
-COMPONENT_EXPORT(GFX)
 NSImage* NSImageFromImageSkia(const gfx::ImageSkia& image_skia);
 
 // Converts to NSImage from given ImageSkia.
-COMPONENT_EXPORT(GFX)
 NSImage* NSImageFromImageSkia(const gfx::ImageSkia& image_skia);
 
 // Converts to NSImage from given ImageSkia and a color space.
-COMPONENT_EXPORT(GFX)
 NSImage* NSImageFromImageSkiaWithColorSpace(const gfx::ImageSkia& image_skia,
                                             CGColorSpaceRef color_space);
 }  // namespace gfx

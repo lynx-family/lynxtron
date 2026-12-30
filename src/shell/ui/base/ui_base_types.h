@@ -9,8 +9,6 @@
 #ifndef LYNXTRON_SHELL_UI_BASE_UI_BASE_TYPES_H_
 #define LYNXTRON_SHELL_UI_BASE_UI_BASE_TYPES_H_
 
-#include "base/component_export.h"
-
 namespace ui {
 
 class Event;
@@ -111,7 +109,7 @@ enum class MenuType {
   kChildMenu,
 };
 
-// COMPONENT_EXPORT(UI_BASE)
+//
 // MenuSourceType GetMenuSourceTypeForEvent(const ui::Event& event);
 
 }  // namespace ui

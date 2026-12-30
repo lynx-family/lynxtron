@@ -11,7 +11,6 @@
 
 #include <windows.h>
 
-#include "base/component_export.h"
 #include "base/functional/callback.h"
 
 namespace ui {
@@ -20,7 +19,7 @@ namespace ui {
 // managing the tricky business of observing a singleton object. Only
 // WTS_SESSION_LOCK and WTS_SESSION_UNLOCK events trigger the callback
 // because those are the only events existing observers handle.
-class COMPONENT_EXPORT(UI_BASE) SessionChangeObserver {
+class SessionChangeObserver {
  public:
   // WPARAM is the wparam passed to the OnWndProc when message is
   // WM_WTSSESSION_CHANGE. The bool indicates whether the session

@@ -9,7 +9,7 @@
 #ifndef LYNXTRON_SHELL_UI_SKIA_EXT_SKCOLORSPACE_TRFN_H_
 #define LYNXTRON_SHELL_UI_SKIA_EXT_SKCOLORSPACE_TRFN_H_
 
-#include "third_party/skia/include/core/SkColorSpace.h"
+#include "skia/core/sk_color_space.h"
 
 namespace SkNamedTransferFnExt {
 

@@ -28,7 +28,6 @@
 #include <memory>
 #include <vector>
 
-#include "base/component_export.h"
 #include "base/containers/span.h"
 #include "base/memory/scoped_refptr.h"
 #include "build/build_config.h"
@@ -54,7 +53,7 @@ class ImageRep;
 class ImageStorage;
 }  // namespace internal
 
-class COMPONENT_EXPORT(GFX) Image {
+class Image {
  public:
   enum RepresentationType {
     kImageRepCocoa,

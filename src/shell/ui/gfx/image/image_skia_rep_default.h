@@ -9,9 +9,8 @@
 #ifndef LYNXTRON_SHELL_UI_GFX_IMAGE_IMAGE_SKIA_REP_DEFAULT_H_
 #define LYNXTRON_SHELL_UI_GFX_IMAGE_IMAGE_SKIA_REP_DEFAULT_H_
 
-#include "base/component_export.h"
 #include "build/build_config.h"
-#include "third_party/skia/include/core/SkBitmap.h"
+#include "skia/core/sk_bitmap.h"
 #include "ui/gfx/geometry/size.h"
 
 namespace gfx {
@@ -21,7 +20,7 @@ namespace gfx {
 // (ImageSkia does not automatically scale the image).
 // TODO(malaykeshav): Support transport of PaintRecord across mojo. This would
 // require adding inline serialization support for PaintRecords.
-class COMPONENT_EXPORT(GFX) ImageSkiaRep {
+class ImageSkiaRep {
  public:
   // Create null bitmap.
   ImageSkiaRep();

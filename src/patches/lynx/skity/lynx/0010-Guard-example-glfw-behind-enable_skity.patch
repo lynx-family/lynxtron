@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynxtron Scripts <scripts@lynxtron>
+Date: Fri, 18 Dec 2026 17:00:00 +0800
+Subject: [PATCH] Guard clay example/glfw dep behind !enable_skity
+
+clay/example/glfw/BUILD.gn unconditionally depends on //third_party/skia.
+When enable_skity is true, omit example/glfw from standalone_lib so GN
+does not load //third_party/skia.
+---
+ clay/BUILD.gn | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/clay/BUILD.gn b/clay/BUILD.gn
+index fcc5835..9f7b157 100644
+--- a/clay/BUILD.gn
++++ b/clay/BUILD.gn
+@@ -146,9 +146,11 @@ target(clay_lib_type, "standalone_lib") {
+   deps = [
+     ":unittests",
+     "../base/src:base_static",
+-    "example/glfw",
+     "shell/common",
+   ]
++  if (!enable_skity) {
++    deps += [ "example/glfw" ]
++  }
+ 
+   configs += [ ":config" ]
+ 
+-- 
+2.50.1

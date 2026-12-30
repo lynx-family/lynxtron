@@ -13,7 +13,6 @@
 #include <map>
 #include <utility>
 
-#include "base/component_export.h"
 #include "ui/gfx/image/image.h"
 
 namespace gfx {
@@ -29,7 +28,7 @@ class Size;
 // size, with high-DPI bitmap versions; use an Image or ImageSkia for that. Each
 // image in an ImageFamily should have a different logical size (and may also
 // include high-DPI representations).
-class COMPONENT_EXPORT(GFX) ImageFamily {
+class ImageFamily {
  private:
   // An <aspect ratio, DIP width> pair.
   // A 0x0 image has aspect ratio 1.0. 0xN and Nx0 images are treated as 0x0.
@@ -44,7 +43,7 @@ class COMPONENT_EXPORT(GFX) ImageFamily {
  public:
   // Type for iterating over all images in the family, in order.
   // Dereferencing this iterator returns a gfx::Image.
-  class COMPONENT_EXPORT(GFX) const_iterator {
+  class const_iterator {
    public:
     using iterator_category = std::bidirectional_iterator_tag;
     using value_type = const gfx::Image;

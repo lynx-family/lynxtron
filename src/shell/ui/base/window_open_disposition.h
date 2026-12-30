@@ -9,8 +9,6 @@
 #ifndef LYNXTRON_SHELL_UI_BASE_WINDOW_OPEN_DISPOSITION_H_
 #define LYNXTRON_SHELL_UI_BASE_WINDOW_OPEN_DISPOSITION_H_
 
-#include "base/component_export.h"
-
 enum class WindowOpenDisposition {
   UNKNOWN,
   CURRENT_TAB,
@@ -44,7 +42,6 @@ namespace ui {
 // suggest opening in the current tab; for example, a caller could set this to
 // NEW_FOREGROUND_TAB to prevent a click from overwriting the current tab by
 // default.
-COMPONENT_EXPORT(UI_BASE)
 WindowOpenDisposition DispositionFromClick(
     bool middle_button,
     bool alt_key,
@@ -55,7 +52,6 @@ WindowOpenDisposition DispositionFromClick(
         WindowOpenDisposition::CURRENT_TAB);
 
 // As with DispositionFromClick(), but using |event_flags| as in ui::MouseEvent.
-COMPONENT_EXPORT(UI_BASE)
 WindowOpenDisposition DispositionFromEventFlags(
     int event_flags,
     WindowOpenDisposition disposition_for_current_tab =

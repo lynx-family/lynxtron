@@ -14,7 +14,7 @@
 #include "base/files/file_util.h"
 #include "base/win/scoped_gdi_object.h"
 #include "shell/ui/gfx/icon_util.h"
-#include "third_party/skia/include/core/SkBitmap.h"
+#include "skia/core/sk_bitmap.h"
 #include "ui/gfx/geometry/size.h"
 #include "ui/gfx/image/image_skia.h"
 

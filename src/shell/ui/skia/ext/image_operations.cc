@@ -22,9 +22,9 @@
 #include "base/time/time.h"
 #include "base/trace_event/trace_event.h"
 #include "build/build_config.h"
+#include "skia/core/sk_types.h"
 #include "skia/ext/convolver.h"
 #include "third_party/abseil-cpp/absl/container/inlined_vector.h"
-#include "third_party/skia/include/core/SkRect.h"
 
 namespace skia {
 

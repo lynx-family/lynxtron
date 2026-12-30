@@ -14,7 +14,6 @@
 #include <string>
 #include <utility>
 
-#include "base/component_export.h"
 #include "base/numerics/safe_math.h"
 #include "build/build_config.h"
 
@@ -27,7 +26,7 @@ typedef struct CGSize CGSize;
 namespace gfx {
 
 // A size has width and height values.
-class COMPONENT_EXPORT(GEOMETRY) Size {
+class Size {
  public:
   constexpr Size() : width_(0), height_(0) {}
   constexpr Size(int width, int height)
@@ -104,17 +103,11 @@ inline Size operator-(Size lhs, const Size& rhs) {
 void PrintTo(const Size& size, ::std::ostream* os);
 
 // Helper methods to scale a gfx::Size to a new gfx::Size.
-COMPONENT_EXPORT(GEOMETRY)
 Size ScaleToCeiledSize(const Size& size, float x_scale, float y_scale);
-COMPONENT_EXPORT(GEOMETRY)
 Size ScaleToCeiledSize(const Size& size, float scale);
-COMPONENT_EXPORT(GEOMETRY)
 Size ScaleToFlooredSize(const Size& size, float x_scale, float y_scale);
-COMPONENT_EXPORT(GEOMETRY)
 Size ScaleToFlooredSize(const Size& size, float scale);
-COMPONENT_EXPORT(GEOMETRY)
 Size ScaleToRoundedSize(const Size& size, float x_scale, float y_scale);
-COMPONENT_EXPORT(GEOMETRY)
 Size ScaleToRoundedSize(const Size& size, float scale);
 
 inline Size TransposeSize(const Size& s) {
