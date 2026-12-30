@@ -1,0 +1,618 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynxtron Authors <scripts@lynxtron>
+Date: Wed, 30 Dec 2026 17:58:59 +0800
+Subject: [PATCH] [BugFix][Harmony] Preserve cursor ownership and mouse regions
+
+Release platform-owned cursors and refresh stationary hits after layout.
+Notify host mouseleave without cancelling contacts, and retain one
+same-position mouse hover on reentry. Keep other platform paths unchanged.
+
+Combine cursor handoff and mouse region leave fixes; retain UI regressions
+and the existing pointer, drag, and page lifecycle behavior.
+---
+ clay/shell/common/platform_view.h        |   5 +
+ .../platform/headless/clay_headless_engine.cc |  25 ++++
+ .../platform/headless/clay_headless_engine.h  |   3 +
+ clay/ui/component/base_view.cc           |  10 ++
+ clay/ui/component/page_view.cc           |   9 ++
+ clay/ui/gesture/mouse_cursor_manager.cc  |  14 +++
+ clay/ui/gesture/mouse_cursor_manager.h   |   3 +
+ clay/ui/gesture/mouse_region_manager.cc  | 117 ++++++++++++++++++
+ clay/ui/gesture/mouse_region_manager.h   |  18 +++
+ .../gesture/mouse_region_manager_unittests.cc |  51 ++++++++
+ clay/ui/platform/cursor_types.h          |   2 +
+ .../window/pointer_data_packet_converter.cc   |  21 +++-
+ .../ui/window/pointer_data_packet_converter.h |  12 ++
+ .../embedder/public/capi/lynx_types.h         |   2 +
+ .../capi/lynx_windowless_renderer_capi.h      |   7 ++
+ .../public/lynx_windowless_renderer.h         |   6 +
+ .../windowless/lynx_ui_renderer_windowless.cc |  10 ++
+ .../windowless/lynx_windowless_renderer.cc    |  11 ++
+ .../lynx_windowless_renderer_priv.h           |   3 +
+ 19 files changed, 327 insertions(+), 2 deletions(-)
+
+diff --git a/clay/shell/common/platform_view.h b/clay/shell/common/platform_view.h
+index 0535975067e655748f4762e368c9c137b6d78040..c35d3305ead2623bbbfb4a163b65924df95770f3 100644
+--- a/clay/shell/common/platform_view.h
++++ b/clay/shell/common/platform_view.h
+@@ -331,4 +331,9 @@ class PlatformView {
+   ///
+   bool DispatchPointerDataPacket(std::unique_ptr<PointerDataPacket> packet);
++#if defined(OS_HARMONY)
++  void InvalidateMouseHover(int64_t device) {
++    pointer_data_packet_converter_.InvalidateMouseHover(device);
++  }
++#endif
+   //----------------------------------------------------------------------------
+   /// @brief      Dispatches key events from the embedder to the framework. Each
+diff --git a/clay/shell/platform/headless/clay_headless_engine.cc b/clay/shell/platform/headless/clay_headless_engine.cc
+index 4fca24938243438faae6502017eac5dd8d801a7b..c3fdb46e0e2b4b2d91fa5959b481f8b2b939c3d5 100644
+--- a/clay/shell/platform/headless/clay_headless_engine.cc
++++ b/clay/shell/platform/headless/clay_headless_engine.cc
+@@ -454,4 +454,29 @@ void ClayHeadlessEngine::SendPointerEvents(const ClayPointerEvent* events,
+ }
+
++#if defined(OS_HARMONY)
++void ClayHeadlessEngine::NotifyMouseLeave(int64_t device) {
++  if (!IsValid()) {
++    return;
++  }
++  FML_DCHECK(
++      GetTaskRunners().GetPlatformTaskRunner()->RunsTasksOnCurrentThread());
++  auto& shell = engine_->GetShell();
++  if (auto platform_view = shell.GetPlatformView()) {
++    platform_view->InvalidateMouseHover(device);
++  }
++  // Match the pointer packet's platform -> UI ordering and weak lifetime.
++  fml::TaskRunner::RunNowOrPostTask(
++      GetTaskRunners().GetUITaskRunner(),
++      [engine = shell.GetEngine()->GetWeakPtr()] {
++        if (engine) {
++          auto* manager = engine->GetPageView()->mouse_region_manager();
++          if (manager) {
++            manager->HandleMouseLeave();
++          }
++        }
++      });
++}
++#endif
++
+ void ClayHeadlessEngine::SendKeyEvent(const ClayKeyEvent* event,
+                                       ClayKeyEventCallback callback,
+diff --git a/clay/shell/platform/headless/clay_headless_engine.h b/clay/shell/platform/headless/clay_headless_engine.h
+index 58baf084f501fe1880077356df608503fc853dad..a207c767f1f35a6fa585264c5045a34fb426f1df 100644
+--- a/clay/shell/platform/headless/clay_headless_engine.h
++++ b/clay/shell/platform/headless/clay_headless_engine.h
+@@ -67,4 +67,7 @@ class ClayHeadlessEngine : public clay::PlatformViewEmbedderDelegate {
+   void SendViewportMetrics(int32_t width, int32_t height, double pixel_ratio);
+   void SendPointerEvents(const ClayPointerEvent* events, size_t events_count);
++#if defined(OS_HARMONY)
++  void NotifyMouseLeave(int64_t device);
++#endif
+   void SendKeyEvent(const ClayKeyEvent* event, ClayKeyEventCallback callback,
+                     void* user_data);
+diff --git a/clay/ui/component/base_view.cc b/clay/ui/component/base_view.cc
+index b3769c6fad3b79c4e7b5e977123c9c32dcf60c5d..a89073893679968028642f72971d50201517408c 100644
+--- a/clay/ui/component/base_view.cc
++++ b/clay/ui/component/base_view.cc
+@@ -3008,4 +3008,9 @@ void BaseView::OnDetachFromTree() {
+     page_view_->intersection_observer_manager()->NotifyTargetDetached(this);
+   }
++#if defined(OS_HARMONY)
++  if (page_view_ != this && page_view_->mouse_region_manager()) {
++    page_view_->mouse_region_manager()->InvalidateCursorHit();
++  }
++#endif
+ }
+
+@@ -3028,4 +3033,9 @@ void BaseView::OnAttachToTree() {
+     page_view_->intersection_observer_manager()->NotifyTargetAttached(this);
+   }
++#if defined(OS_HARMONY)
++  if (page_view_ != this && page_view_->mouse_region_manager()) {
++    page_view_->mouse_region_manager()->InvalidateCursorHit();
++  }
++#endif
+ }
+
+diff --git a/clay/ui/component/page_view.cc b/clay/ui/component/page_view.cc
+index cb3481c47f3e98f03bfee51bd4819a5a04cb6bf5..032b83d4986613671dcd73318d6acaf25ac9acbc 100644
+--- a/clay/ui/component/page_view.cc
++++ b/clay/ui/component/page_view.cc
+@@ -459,4 +459,7 @@ PageView::~PageView() {
+ void PageView::OnDestroy() {
+   FML_DLOG(INFO) << "Page OnDestroy; id = " << id_;
++#if defined(OS_HARMONY)
++  mouse_region_manager_->ResetCursor();
++#endif
+   animation_handler_->ClearCallbacks();
+   DestroyAllChildren();
+@@ -637,4 +640,7 @@ bool PageView::BeginFrame(
+     LayoutInternal();
+     LayoutUpdated();
++#if defined(OS_HARMONY)
++    mouse_region_manager_->RefreshCursorAfterLayout(this);
++#endif
+     scoped_layout_timing.MarkRecordEnd();
+   }
+@@ -2467,4 +2473,7 @@ void PageView::SetDefaultBackgroundColor(const Color& color) {
+
+ void PageView::ResetPageView(bool recycle) {
++#if defined(OS_HARMONY)
++  mouse_region_manager_->ResetCursor();
++#endif
+   if (tap_return_) {
+     ++tap_return_reset_generation_;
+diff --git a/clay/ui/gesture/mouse_cursor_manager.cc b/clay/ui/gesture/mouse_cursor_manager.cc
+index 385c4d6d8304c60fbabe09eeca302590e2bff2d9..9d00972916e77b906cb69569b59456340c2839b1 100644
+--- a/clay/ui/gesture/mouse_cursor_manager.cc
++++ b/clay/ui/gesture/mouse_cursor_manager.cc
+@@ -34,4 +34,7 @@ void MouseCursorManager::HandleHitTestResult(
+   for (const auto& iter : result) {
+     auto* iter_base_view = static_cast<BaseView*>(iter.get());
++#if defined(OS_HARMONY)
++    if (!iter_base_view) continue;
++#endif
+     auto cursor_iter = cursor_cache_.find(iter_base_view);
+     if (cursor_iter == cursor_cache_.end() ||
+@@ -57,6 +60,17 @@ void MouseCursorManager::HandleHitTestResult(
+     return;
+   }
++#if defined(OS_HARMONY)
++  ReleaseCursor(false);
++#endif
+ }
+
++#if defined(OS_HARMONY)
++void MouseCursorManager::ReleaseCursor(bool platform_view) {
++  Cursor cursor(
++      platform_view ? CursorTypes::kUncontrolled : CursorTypes::kBasic, "");
++  DisplayCursor(cursor);
++}
++#endif
++
+ const Cursor* MouseCursorManager::GetCursorFromCursors(
+     const std::vector<Cursor>& vec) {
+diff --git a/clay/ui/gesture/mouse_cursor_manager.h b/clay/ui/gesture/mouse_cursor_manager.h
+index 56a7595bf06b13a65f975cc18301995d84d62786..b1ea0e1a2a630b0279de80ff5494b1d262b650b3 100644
+--- a/clay/ui/gesture/mouse_cursor_manager.h
++++ b/clay/ui/gesture/mouse_cursor_manager.h
+@@ -33,4 +33,7 @@ class MouseCursorManager {
+   // Decide which one to display or not
+   void HandleHitTestResult(const std::list<fml::WeakPtr<BaseView>>& result);
++#if defined(OS_HARMONY)
++  void ReleaseCursor(bool platform_view = true);
++#endif
+
+   // clean cursor cache either [cursor_cache_ ] or [FlutterEngine] if it has.
+diff --git a/clay/ui/gesture/mouse_region_manager.cc b/clay/ui/gesture/mouse_region_manager.cc
+index 7904038f8345bb197a25a1876070b9e33ab4d150..4d23f57ab7e721ee993c9d99204a9dcba5f5b73e 100644
+--- a/clay/ui/gesture/mouse_region_manager.cc
++++ b/clay/ui/gesture/mouse_region_manager.cc
+@@ -56,4 +56,10 @@ void MouseRegionManager::UnregisterCallback(BaseView* target) {
+   // TODO(yangliu): support multi callbacks
+   mouse_region_routes_.erase(target);
++#if defined(OS_HARMONY)
++  mouse_cursor_manager_->DeleteHolder(target);
++  // Keep event routing separate from cursor selection. Re-hit-test after
++  // layout, when the removed view is no longer being destroyed.
++  InvalidateCursorHit();
++#endif
+ }
+
+@@ -66,4 +72,11 @@ void MouseRegionManager::HandleEvents(BaseView* root,
+ void MouseRegionManager::HandleEvent(BaseView* root,
+                                      const PointerEvent& event) {
++#if defined(OS_HARMONY)
++  last_region_event_ = event;
++  cursor_root_ = root->GetWeakPtr();
++  cursor_position_ = event.position;
++  cursor_position_valid_ = event.type != PointerEvent::EventType::kCancel;
++  cursor_hit_dirty_ = false;
++#endif
+   // TODO: Consider to be refactored with TouchEventHandler in future, see:
+   // lynx/core/renderer/events/touch_event_handler.cc.
+@@ -82,4 +95,9 @@ void MouseRegionManager::HandleEvent(BaseView* root,
+     mouse_cursor_manager_->HandleHitTestResult(view_chain);
+   }
++#if defined(OS_HARMONY)
++  else {
++    mouse_cursor_manager_->ReleaseCursor();
++  }
++#endif
+
+   if (prev_chain_ == view_chain) {
+@@ -401,7 +419,17 @@ void MouseRegionManager::AddCursorHolder(BaseView* holder) {
+       << "MouseRegionManager : should init sub manager";
+   mouse_cursor_manager_->AddCursorHolder(holder);
++#if defined(OS_HARMONY)
++  // A reattached view can own the stationary cursor without a mouse-enter
++  // event. Refresh style changes after layout instead of relying on hover.
++  InvalidateCursorHit();
++#endif
+ }
+
+ void MouseRegionManager::ForceUpdateCursor() {
++#if defined(OS_HARMONY)
++  if (!cursor_hit_dirty_) {
++    RefreshCursorHit(cursor_root_.get());
++  }
++#else
+   // Mirror the guard in HandleEvent: while the cursor hovers over an
+   // x-webview, suppress any forced cursor refresh triggered by SetCursor so
+@@ -415,4 +443,5 @@ void MouseRegionManager::ForceUpdateCursor() {
+   }
+   mouse_cursor_manager_->HandleHitTestResult(prev_chain_);
++#endif
+ }
+
+@@ -435,3 +464,91 @@ void MouseRegionManager::ResetPointerEvents() {
+ #endif
+
++#if defined(OS_HARMONY)
++void MouseRegionManager::HandleMouseLeave() {
++  // Invalidate the stationary hit before callbacks can update CSS/layout.
++  // The host has already handed off the system cursor; do not activate it.
++  cursor_root_ = {};
++  cursor_position_valid_ = false;
++  cursor_hit_dirty_ = false;
++  auto chain = std::move(prev_chain_);
++  prev_chain_.clear();
++  PointerEvent event = last_region_event_;
++  event.type = PointerEvent::EventType::kHoverEvent;
++  event.device = PointerEvent::kMouse;
++  for (const auto& target : chain) {
++    if (!target) {
++      continue;
++    }
++    auto route = mouse_region_routes_.find(target.get());
++    if (route != mouse_region_routes_.end() && route->second.on_leave) {
++      // A leave callback may unregister itself or destroy another old region.
++      auto callback = route->second.on_leave;
++      callback(event);
++    }
++  }
++}
++
++void MouseRegionManager::InvalidateCursorHit() {
++  cursor_hit_dirty_ = cursor_position_valid_;
++  if (cursor_hit_dirty_ && cursor_root_) {
++    cursor_root_->page_view()->RequestPaint();
++  }
++}
++
++void MouseRegionManager::RefreshCursorAfterLayout(BaseView* root) {
++  if (!cursor_hit_dirty_) {
++    return;
++  }
++  cursor_hit_dirty_ = false;
++  RefreshCursorHit(root);
++}
++
++void MouseRegionManager::RefreshCursorHit(BaseView* root) {
++  if (!mouse_cursor_manager_) {
++    return;
++  }
++  if (!root || root != cursor_root_.get() || !cursor_position_valid_) {
++    mouse_cursor_manager_->ReleaseCursor(false);
++    return;
++  }
++  FloatPoint relative_position;
++  auto* page = root->page_view();
++  BaseView* top_view =
++      page->GetTopViewToAcceptEvent(cursor_position_, &relative_position);
++  if (IsCursorOwnedByPlatformView(top_view)) {
++    mouse_cursor_manager_->ReleaseCursor();
++    return;
++  }
++  std::list<fml::WeakPtr<BaseView>> chain;
++  if (top_view) {
++    if (page->GetUIComponentDelegate()) {
++      for (auto id : page->GetUIComponentDelegate()->GetAncestorElements(
++               top_view->GetCallbackId())) {
++        auto* view = page->FindViewByViewId(id);
++        if (view && view->attach_to_tree()) {
++          chain.emplace_back(view->GetWeakPtr());
++        }
++      }
++    } else {
++      for (auto* view = top_view; view; view = view->Parent()) {
++        if (view->attach_to_tree()) {
++          chain.emplace_back(view->GetWeakPtr());
++        }
++      }
++    }
++  }
++  // Cursor refresh must not synthesize enter/leave or gesture events.
++  mouse_cursor_manager_->HandleHitTestResult(chain);
++}
++
++void MouseRegionManager::ResetCursor() {
++  cursor_root_ = {};
++  cursor_position_valid_ = false;
++  cursor_hit_dirty_ = false;
++  if (mouse_cursor_manager_) {
++    mouse_cursor_manager_->ReleaseCursor(false);
++  }
++}
++#endif
++
+ }  // namespace clay
+diff --git a/clay/ui/gesture/mouse_region_manager.h b/clay/ui/gesture/mouse_region_manager.h
+index 8a937f8e4947eaf756c2fa01bb3be5187077faec..366d56d692e60bd3c34fbb21de9f7289dd01afeb 100644
+--- a/clay/ui/gesture/mouse_region_manager.h
++++ b/clay/ui/gesture/mouse_region_manager.h
+@@ -64,4 +64,12 @@ class MouseRegionManager
+
+   void ForceUpdateCursor();
++#if defined(OS_HARMONY)
++  // End mouse regions without cancelling an active pointer/gesture contact.
++  void HandleMouseLeave();
++  // Logical removal can precede destruction when views are retained for reuse.
++  void InvalidateCursorHit();
++  void RefreshCursorAfterLayout(BaseView* root);
++  void ResetCursor();
++#endif
+ #if defined(OS_WIN) || defined(OS_MAC) || defined(OS_LINUX)
+   void Reset();
+@@ -70,4 +78,7 @@ class MouseRegionManager
+
+  private:
++#if defined(OS_HARMONY)
++  void RefreshCursorHit(BaseView* root);
++#endif
+   struct MouseRegionRoute {
+     EnterCallback on_enter = nullptr;
+@@ -98,4 +109,11 @@ class MouseRegionManager
+ #endif
+   std::unique_ptr<MouseCursorManager> mouse_cursor_manager_;
++#if defined(OS_HARMONY)
++  fml::WeakPtr<BaseView> cursor_root_;
++  FloatPoint cursor_position_;
++  bool cursor_position_valid_ = false;
++  bool cursor_hit_dirty_ = false;
++  PointerEvent last_region_event_;
++#endif
+ };
+
+diff --git a/clay/ui/gesture/mouse_region_manager_unittests.cc b/clay/ui/gesture/mouse_region_manager_unittests.cc
+index 85fbea2d7016e2d713b213b30c0b654328287024..5fac8f6a063fb08e8a4269645becc85069c653a9 100644
+--- a/clay/ui/gesture/mouse_region_manager_unittests.cc
++++ b/clay/ui/gesture/mouse_region_manager_unittests.cc
+@@ -215,4 +215,55 @@ TEST_F_UI(MouseRegionManagerTest, EnterLeaveMouseRegion) {
+ }
+
++#if defined(OS_HARMONY)
++TEST_F_UI(MouseRegionManagerTest, HostMouseLeaveAndSamePositionReentry) {
++  auto* parent = new View(1, page_.get());
++  auto* child = new View(2, page_.get());
++  page_->AddChild(parent);
++  parent->AddChild(child);
++  page_->SetBound(0, 0, 100, 100);
++  parent->SetBound(0, 0, 100, 100);
++  child->SetBound(0, 0, 100, 100);
++  std::vector<int> entered, left;
++  auto* manager = page_->mouse_region_manager();
++  for (auto* view : std::vector<BaseView*>{page_.get(), parent, child}) {
++    const int id = view->id();
++    manager->RegisterEnterCallback(
++        view, [&, id](const PointerEvent&) { entered.push_back(id); });
++    manager->RegisterLeaveCallback(view, [&, id](const PointerEvent& event) {
++      left.push_back(id);
++      EXPECT_EQ(event.type, PointerEvent::EventType::kHoverEvent);
++      EXPECT_EQ(event.device, PointerEvent::kMouse);
++      EXPECT_EQ(event.position, FloatPoint(50, 50));
++    });
++  }
++  const auto hover = CreateHoverPointer(50, 50);
++  manager->HandleEvents(page_.get(), hover);
++  ASSERT_EQ(entered.size(), 3u);
++  manager->HandleMouseLeave();
++  EXPECT_THAT(left, ElementsAre(child->id(), parent->id(), page_->id()));
++  manager->HandleMouseLeave();
++  EXPECT_EQ(left.size(), 3u);
++  manager->HandleEvents(page_.get(), hover);
++  EXPECT_EQ(entered.size(), 6u);
++}
++
++TEST_F_UI(MouseRegionManagerTest, HostMouseLeaveAllowsCallbackRemoval) {
++  auto* child = new View(1, page_.get());
++  page_->AddChild(child);
++  page_->SetBound(0, 0, 100, 100);
++  child->SetBound(0, 0, 100, 100);
++  auto* manager = page_->mouse_region_manager();
++  int leaves = 0;
++  manager->RegisterLeaveCallback(child, [&](const PointerEvent&) {
++    ++leaves;
++    manager->UnregisterCallback(child);
++    manager->HandleMouseLeave();
++  });
++  manager->HandleEvents(page_.get(), CreateHoverPointer(50, 50));
++  manager->HandleMouseLeave();
++  EXPECT_EQ(leaves, 1);
++}
++#endif
++
+ #if defined(OS_WIN) || defined(OS_MAC) || defined(OS_LINUX)
+ TEST_F_UI(MouseRegionManagerTest, MouseAddDoesNotEnterLegacyRegions) {
+diff --git a/clay/ui/platform/cursor_types.h b/clay/ui/platform/cursor_types.h
+index 75e66e61bdc9893f3106b572bac8f9ed6027f00c..29127038d18f4ddc6e0eeb0970e565f8fa2247b2 100644
+--- a/clay/ui/platform/cursor_types.h
++++ b/clay/ui/platform/cursor_types.h
+@@ -517,4 +517,6 @@ enum class CursorTypes {
+   ///  * Linux: zoom-out
+   kZoomout,
++  // Host ownership handoff; not a CSS cursor value.
++  kUncontrolled,
+ };
+
+diff --git a/clay/ui/window/pointer_data_packet_converter.cc b/clay/ui/window/pointer_data_packet_converter.cc
+index b9ab8c26c40a294e680dbd75612a3643d886f177..89c01d726a429f6561f52a3ff3f04d35d5cf419a 100644
+--- a/clay/ui/window/pointer_data_packet_converter.cc
++++ b/clay/ui/window/pointer_data_packet_converter.cc
+@@ -96,4 +96,7 @@ void PointerDataPacketConverter::ConvertPointerData(
+
+         states_.erase(pointer_data.device);
++#if defined(OS_HARMONY)
++        hover_needs_update_.erase(pointer_data.device);
++#endif
+         converted_pointers.push_back(pointer_data);
+         break;
+@@ -102,5 +105,6 @@ void PointerDataPacketConverter::ConvertPointerData(
+         auto iter = states_.find(pointer_data.device);
+         PointerState state;
+-        if (iter == states_.end()) {
++        const bool newly_added = iter == states_.end();
++        if (newly_added) {
+           // Synthesizes add event if the pointer is not previously added.
+           PointerData synthesized_add_event = pointer_data;
+@@ -115,5 +119,18 @@ void PointerDataPacketConverter::ConvertPointerData(
+         FML_DCHECK(!state.is_down);
+         state.buttons = pointer_data.buttons;
+-        if (LocationNeedsUpdate(pointer_data, state)) {
++        bool emit_hover = LocationNeedsUpdate(pointer_data, state);
++#if defined(OS_HARMONY)
++        // The synthesized Add seeds the current coordinates, so the first
++        // Hover otherwise looks unchanged and is dropped. Windowless legacy
++        // dispatch filters Add; retain a real mouse Hover for cursor hit-test.
++        emit_hover = emit_hover ||
++                     (pointer_data.kind == PointerData::DeviceKind::kMouse &&
++                      (newly_added ||
++                       hover_needs_update_.count(pointer_data.device) != 0));
++        if (pointer_data.kind == PointerData::DeviceKind::kMouse) {
++          hover_needs_update_.erase(pointer_data.device);
++        }
++#endif
++        if (emit_hover) {
+           UpdateDeltaAndState(pointer_data, state);
+           converted_pointers.push_back(pointer_data);
+diff --git a/clay/ui/window/pointer_data_packet_converter.h b/clay/ui/window/pointer_data_packet_converter.h
+index fd0dfb22db3a8f254d991d4923c9734b1118d183..a25fe989a26c612ccf154284fb46ea6b84bcd227 100644
+--- a/clay/ui/window/pointer_data_packet_converter.h
++++ b/clay/ui/window/pointer_data_packet_converter.h
+@@ -12,7 +12,9 @@
+ #include <map>
+ #include <memory>
++#include <set>
+ #include <vector>
+
+ #include "base/include/fml/macros.h"
++#include "build/build_config.h"
+ #include "clay/ui/window/pointer_data_packet.h"
+
+@@ -99,7 +101,17 @@ class PointerDataPacketConverter {
+   std::unique_ptr<PointerDataPacket> Convert(
+       std::unique_ptr<PointerDataPacket> packet);
++#if defined(OS_HARMONY)
++  // Keep contact identity/buttons, but deliver the next mouse Hover even if
++  // its coordinates match the last packet before a host region handoff.
++  void InvalidateMouseHover(int64_t device) {
++    hover_needs_update_.insert(device);
++  }
++#endif
+
+  private:
+   std::map<int64_t, PointerState> states_;
++#if defined(OS_HARMONY)
++  std::set<int64_t> hover_needs_update_;
++#endif
+
+   int64_t pointer_;
+diff --git a/platform/embedder/public/capi/lynx_types.h b/platform/embedder/public/capi/lynx_types.h
+index 048bc03f781b8cf18dfc20d44615d3cecb20e250..3c5e6018dbb3eed31345ca96db7d11f7be2ab285 100644
+--- a/platform/embedder/public/capi/lynx_types.h
++++ b/platform/embedder/public/capi/lynx_types.h
+@@ -526,4 +526,6 @@ typedef enum {
+   ///  * Linux: zoom-out
+   kLynxCursorTypeZoomOut,
++  /// Release host ownership without changing the platform view's shape.
++  kLynxCursorTypeUncontrolled,
+ } lynx_cursor_type_e;
+
+diff --git a/platform/embedder/public/capi/lynx_windowless_renderer_capi.h b/platform/embedder/public/capi/lynx_windowless_renderer_capi.h
+index 8d827b96e60168a50430b61342f9c7b1315f07a7..bd65d88a5f5656e6da606e04ff7fa7c735acee18 100644
+--- a/platform/embedder/public/capi/lynx_windowless_renderer_capi.h
++++ b/platform/embedder/public/capi/lynx_windowless_renderer_capi.h
+@@ -91,4 +91,11 @@ typedef enum lynx_windowless_renderer_type_e {
+ typedef struct lynx_windowless_renderer_t lynx_windowless_renderer_t;
+
++// Harmony only (no-op on other platforms). Call on the platform task runner
++// when the mouse leaves Lynx for another window or a native overlay. Dispatches
++// mouseleave without sending Cancel/Remove or ending a pointer contact. The
++// next mouse Hover is retained even at the same coordinates.
++LYNX_CAPI_EXPORT void lynx_windowless_renderer_notify_mouse_leave(
++    lynx_windowless_renderer_t* renderer, int64_t device);
++
+ // Creates a new windowless handler instance.
+ // This function is the entry point for initializing a windowless handler
+diff --git a/platform/embedder/public/lynx_windowless_renderer.h b/platform/embedder/public/lynx_windowless_renderer.h
+index 2f02791865f11e211e2db5f76beec7e9a89613d0..da8dc1428dadefaacf6a1e2d13455e90f3d271f4 100644
+--- a/platform/embedder/public/lynx_windowless_renderer.h
++++ b/platform/embedder/public/lynx_windowless_renderer.h
+@@ -330,4 +330,10 @@ class LynxWindowlessRenderer
+   }
+
++  void NotifyMouseLeave(int64_t device) {
++    if (windowless_renderer_) {
++      lynx_windowless_renderer_notify_mouse_leave(windowless_renderer_, device);
++    }
++  }
++
+   void SendKeyEvent(lynx_key_event_t* event) {
+     if (windowless_renderer_) {
+diff --git a/platform/embedder/windowless/lynx_ui_renderer_windowless.cc b/platform/embedder/windowless/lynx_ui_renderer_windowless.cc
+index 0f143db88901b042d73f56a78b31e37b1a71f398..f513bdd45b960bf60295cd06a51c387d5a972ce5 100644
+--- a/platform/embedder/windowless/lynx_ui_renderer_windowless.cc
++++ b/platform/embedder/windowless/lynx_ui_renderer_windowless.cc
+@@ -118,4 +118,11 @@ LynxUIRendererWindowless::LynxUIRendererWindowless(lynx_view_builder_t* builder)
+                                    nullptr, nullptr);
+   };
++#if defined(OS_HARMONY)
++  windowless_renderer_->notify_mouse_leave = [this](int64_t device) {
++    if (headless_engine_) {
++      headless_engine_->NotifyMouseLeave(device);
++    }
++  };
++#endif
+   windowless_renderer_->send_drag_event = [this](
+                                               const lynx_drag_event_t* event) {
+@@ -280,4 +287,7 @@ LynxUIRendererWindowless::~LynxUIRendererWindowless() {
+   windowless_renderer_->send_key_event = nullptr;
+   windowless_renderer_->send_drag_event = nullptr;
++#if defined(OS_HARMONY)
++  windowless_renderer_->notify_mouse_leave = nullptr;
++#endif
+ }
+
+diff --git a/platform/embedder/windowless/lynx_windowless_renderer.cc b/platform/embedder/windowless/lynx_windowless_renderer.cc
+index 96c1359a9cb12533a85cb64d33f429b7532299b2..b5ffcadb8a202bf2324485e9a6f34a40356779c4 100644
+--- a/platform/embedder/windowless/lynx_windowless_renderer.cc
++++ b/platform/embedder/windowless/lynx_windowless_renderer.cc
+@@ -204,4 +204,15 @@ LYNX_EXTERN_C void lynx_windowless_renderer_send_key_event(
+ }
+
++LYNX_EXTERN_C void lynx_windowless_renderer_notify_mouse_leave(
++    lynx_windowless_renderer_t* renderer, int64_t device) {
++#if defined(OS_HARMONY)
++  auto* impl =
++      reinterpret_cast<lynx::embedder::LynxWindowlessRenderer*>(renderer);
++  if (impl && impl->notify_mouse_leave) {
++    impl->notify_mouse_leave(device);
++  }
++#endif
++}
++
+ LYNX_EXTERN_C void lynx_windowless_renderer_send_drag_event(
+     lynx_windowless_renderer_t* renderer, const lynx_drag_event_t* event) {
+diff --git a/platform/embedder/windowless/lynx_windowless_renderer_priv.h b/platform/embedder/windowless/lynx_windowless_renderer_priv.h
+index ac62e5f0ee8c36dfe1e1df695cda5adf7f2f83ee..605f7ecbd79f47783252e5e4d84fda7725a966b4 100644
+--- a/platform/embedder/windowless/lynx_windowless_renderer_priv.h
++++ b/platform/embedder/windowless/lynx_windowless_renderer_priv.h
+@@ -99,4 +99,7 @@ class LynxWindowlessRenderer
+   std::function<void(lynx_key_event_t* event)> send_key_event = nullptr;
+   std::function<void(const lynx_drag_event_t* event)> send_drag_event = nullptr;
++#if defined(OS_HARMONY)
++  std::function<void(int64_t device)> notify_mouse_leave = nullptr;
++#endif
+
+   ~LynxWindowlessRenderer();
