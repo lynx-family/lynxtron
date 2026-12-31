@@ -129,13 +129,12 @@ bool PathProvider(int key, base::FilePath* result) {
       create_dir = true;
       break;
     case DIR_USER_CACHE: {
-#if defined(OS_POSIX)
+#if BUILDFLAG(IS_POSIX)
       int parent_key = base::DIR_CACHE;
 #else
       // On Windows, there's no OS-level centralized location for caches, so
       // store the cache in the app data directory.
-      // TODO(Guo Xi):DIR_USER_STARTUP
-      int parent_key = base::DIR_USER_STARTUP;
+      int parent_key = base::DIR_ROAMING_APP_DATA;
 #endif
       if (!base::PathService::Get(parent_key, &cur)) {
         return false;

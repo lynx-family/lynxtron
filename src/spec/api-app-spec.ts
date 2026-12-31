@@ -615,6 +615,12 @@ describe('app module', () => {
     it('uses the app name in getPath(userData)', () => {
       expect(app.getPath('userData')).to.include(app.name);
     });
+
+    it('uses the cache directory and app name in getPath(userCache)', () => {
+      expect(app.getPath('userCache' as any)).to.equal(
+        path.join(app.getPath('cache' as any), app.name)
+      );
+    });
   });
 
   // TODO(Guo Xi): setPath(name, path)
