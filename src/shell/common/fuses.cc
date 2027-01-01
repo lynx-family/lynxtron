@@ -17,8 +17,10 @@ constexpr std::size_t kLengthOffset = kVersionOffset + 1;
 constexpr std::size_t kWireOffset = kLengthOffset + 1;
 
 // Keep the sentinel + version + wire bytes contiguous so package-time tooling
-// can locate and patch the fuse wire in a built binary.
-alignas(1) char g_fuse_wire[] = {
+// can locate and patch the fuse wire in a built binary. It must be volatile:
+// the bytes change after compilation, and otherwise the optimizer folds them
+// into the callers and drops the array.
+alignas(1) const volatile char g_fuse_wire[] = {
     'd',
     'L',
     '7',
